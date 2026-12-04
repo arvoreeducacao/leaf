@@ -43,6 +43,52 @@ describe('dynamic client registration', () => {
     ).toBe(true)
   })
 
+  it('accepts the exact Antigravity callback as a web client', () => {
+    const decision = validateDynamicClientRegistration({
+      ...base,
+      redirect_uris: ['https://antigravity.google/oauth-callback'],
+    })
+
+    expect(decision.ok).toBe(true)
+
+    if (decision.ok) {
+      expect(decision.body.application_type).toBe('web')
+    }
+  })
+
+  it('refuses any other redirect on the Antigravity host', () => {
+    for (const redirect of [
+      'https://antigravity.google/other-path',
+      'https://antigravity.google/oauth-callback/extra',
+      'https://antigravity.google/oauth-callback?next=https://atacante.example.com',
+      'https://antigravity.google/oauth-callback#fragment',
+      'https://antigravity.google/oauth-callback?',
+      'https://antigravity.google/oauth-callback#',
+      'https://antigravity.google/oauth-callback/',
+      'https://ANTIGRAVITY.google/oauth-callback',
+      'https://antigravity.google:8443/oauth-callback',
+      'https://user@antigravity.google/oauth-callback',
+      'https://sub.antigravity.google/oauth-callback',
+      'http://antigravity.google/oauth-callback',
+    ]) {
+      expect(
+        validateDynamicClientRegistration({ ...base, redirect_uris: [redirect] }),
+      ).toMatchObject({ ok: false, error: 'invalid_redirect_uri' })
+    }
+  })
+
+  it('refuses mixing the Antigravity callback with loopback', () => {
+    expect(
+      validateDynamicClientRegistration({
+        ...base,
+        redirect_uris: [
+          'https://antigravity.google/oauth-callback',
+          'http://localhost:1234/cb',
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: 'invalid_redirect_uri' })
+  })
+
   it('refuses an https redirect outside claude.ai and claude.com', () => {
     for (const redirect of [
       'https://atacante.example.com/callback',

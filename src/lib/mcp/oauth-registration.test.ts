@@ -51,6 +51,24 @@ describe('dynamic registration through better-auth', () => {
     expect(body.scope).toBe('leaf:read leaf:write offline_access')
   })
 
+  it('registers the Antigravity callback and refuses other paths on its host', async () => {
+    const accepted = await register({
+      ...publicClient,
+      redirect_uris: ['https://antigravity.google/oauth-callback'],
+    })
+
+    expect(accepted.status).toBe(201)
+
+    const refused = await register({
+      ...publicClient,
+      redirect_uris: ['https://antigravity.google/other-path'],
+    })
+    const body = (await refused.json()) as Record<string, unknown>
+
+    expect(refused.status).toBe(400)
+    expect(body.error).toBe('invalid_redirect_uri')
+  })
+
   it('refuses an http redirect outside the loopback', async () => {
     const response = await register({
       ...publicClient,
