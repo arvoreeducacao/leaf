@@ -21,6 +21,10 @@ function classifyRedirectUri(value: unknown): 'https' | 'loopback' | 'invalid' {
     return 'invalid'
   }
 
+  if (trustedHttpsRedirectUris.has(value)) {
+    return 'https'
+  }
+
   let url: URL
 
   try {
@@ -30,16 +34,6 @@ function classifyRedirectUri(value: unknown): 'https' | 'loopback' | 'invalid' {
   }
 
   if (url.protocol === 'https:' && trustedHttpsRedirectHosts.has(url.hostname)) {
-    return 'https'
-  }
-
-  if (
-    !url.username &&
-    !url.password &&
-    !url.search &&
-    !url.hash &&
-    trustedHttpsRedirectUris.has(`${url.origin}${url.pathname}`)
-  ) {
     return 'https'
   }
 
