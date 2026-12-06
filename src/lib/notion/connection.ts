@@ -128,7 +128,8 @@ export async function saveNotionConnection(
   await db
     .insert(notionConnections)
     .values(values)
-    .onDuplicateKeyUpdate({
+    .onConflictDoUpdate({
+      target: notionConnections.userId,
       set: {
         accessToken: values.accessToken,
         botId: values.botId,

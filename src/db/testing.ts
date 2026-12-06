@@ -1,6 +1,6 @@
 import { getTableName, is } from 'drizzle-orm'
-import { MySqlTable } from 'drizzle-orm/mysql-core'
-import type mysql from 'mysql2/promise'
+import { PgTable } from 'drizzle-orm/pg-core'
+import type pg from 'pg'
 
 import { connect, createPool, runMigrations } from './connection'
 import * as schema from './schema'
@@ -24,23 +24,20 @@ export function testDatabaseUrl(): string {
 
 function tableNames(): Array<string> {
   const names = Object.values(schema)
-    .filter((value) => is(value, MySqlTable))
-    .map((value) => getTableName(value as MySqlTable))
+    .filter((value) => is(value, PgTable))
+    .map((value) => getTableName(value as PgTable))
 
   return [...names, ...SEARCH_INDEX_TABLES]
 }
 
 const globalForTests = globalThis as unknown as {
-  leafTestPool?: mysql.Pool
+  leafTestPool?: pg.Pool
   leafTestReady?: Promise<void>
 }
 
 function pool() {
   if (!globalForTests.leafTestPool) {
-    globalForTests.leafTestPool = createPool(testDatabaseUrl(), {
-      multipleStatements: true,
-      connectionLimit: 4,
-    })
+    globalForTests.leafTestPool = createPool(testDatabaseUrl(), { max: 4 })
   }
 
   return globalForTests.leafTestPool
@@ -61,11 +58,9 @@ export function createTestDb() {
 export async function resetDatabase() {
   await ready()
 
-  const truncates = tableNames()
-    .map((name) => `truncate table \`${name}\`;`)
-    .join(' ')
+  const tables = tableNames()
+    .map((name) => `"${name}"`)
+    .join(', ')
 
-  await pool().query(
-    `set foreign_key_checks = 0; ${truncates} set foreign_key_checks = 1;`,
-  )
+  await pool().query(`truncate table ${tables} restart identity cascade`)
 }

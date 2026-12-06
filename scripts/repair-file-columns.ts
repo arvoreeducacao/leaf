@@ -1,5 +1,4 @@
-import { createConnection } from 'mysql2/promise'
-import type { Connection, RowDataPacket } from 'mysql2/promise'
+import pg from 'pg'
 
 import { UPLOAD_PREFIX } from '@/lib/database/forms'
 import {
@@ -8,6 +7,8 @@ import {
   serializeValues,
 } from '@/lib/database/values'
 import type { PropertyValue } from '@/lib/database/values'
+
+import { postgresOptions } from './database-connection.mjs'
 
 type Mode = 'dry-run' | 'apply'
 
@@ -23,12 +24,12 @@ function modeOf(argv: ReadonlyArray<string>): Mode {
   return argv.includes('--apply') ? 'apply' : 'dry-run'
 }
 
-async function query<T extends RowDataPacket>(
-  connection: Connection,
+async function query<T extends pg.QueryResultRow>(
+  connection: pg.Client,
   sql: string,
   values: ReadonlyArray<unknown> = [],
 ): Promise<Array<T>> {
-  const [rows] = await connection.query<Array<T>>(sql, values as Array<unknown>)
+  const { rows } = await connection.query<T>(sql, values as Array<unknown>)
 
   return rows
 }
@@ -60,13 +61,15 @@ function storedUrlsOf(value: PropertyValue): Array<string> | null {
   return urls.every(isFileAddress) ? urls.slice(0, MAX_FILES_PER_VALUE) : null
 }
 
-async function loadCandidates(connection: Connection): Promise<Array<Candidate>> {
-  const properties = await query<RowDataPacket>(
+async function loadCandidates(
+  connection: pg.Client,
+): Promise<Array<Candidate>> {
+  const properties = await query<pg.QueryResultRow>(
     connection,
-    `select p.id as propertyId,
-            p.name as propertyName,
-            p.database_id as databaseId,
-            d.title as databaseTitle
+    `select p.id as "propertyId",
+            p.name as "propertyName",
+            p.database_id as "databaseId",
+            d.title as "databaseTitle"
        from database_properties p
        join documents d
          on d.id = p.database_id
@@ -80,11 +83,11 @@ async function loadCandidates(connection: Connection): Promise<Array<Candidate>>
     const databaseId = String(property.databaseId)
     const propertyId = String(property.propertyId)
 
-    const rows = await query<RowDataPacket>(
+    const rows = await query<pg.QueryResultRow>(
       connection,
       `select id, properties
          from documents
-        where parent_id = ?
+        where parent_id = $1
           and kind = 'row'
           and deleted_at is null
           and properties is not null`,
@@ -132,7 +135,9 @@ async function main() {
     throw new Error('DATABASE_URL ausente')
   }
 
-  const connection = await createConnection(url)
+  const connection = new pg.Client(postgresOptions(url))
+
+  await connection.connect()
   const candidates = await loadCandidates(connection)
 
   let cells = 0
@@ -147,15 +152,15 @@ async function main() {
       continue
     }
 
-    await connection.execute(
-      'update database_properties set type = ? where id = ?',
+    await connection.query(
+      'update database_properties set type = $1 where id = $2',
       ['files', candidate.propertyId],
     )
 
     for (const row of candidate.rows) {
-      const current = await query<RowDataPacket>(
+      const current = await query<pg.QueryResultRow>(
         connection,
-        'select properties from documents where id = ?',
+        'select properties from documents where id = $1',
         [row.documentId],
       )
 
@@ -167,8 +172,8 @@ async function main() {
 
       values[candidate.propertyId] = row.urls
 
-      await connection.execute(
-        'update documents set properties = ? where id = ?',
+      await connection.query(
+        'update documents set properties = $1 where id = $2',
         [serializeValues(values), row.documentId],
       )
     }

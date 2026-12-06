@@ -1,10 +1,10 @@
 import { defineConfig } from 'drizzle-kit'
 
 export default defineConfig({
-  dialect: 'mysql',
+  dialect: 'postgresql',
   schema: './src/db/schema.ts',
-  out: './drizzle/mysql',
+  out: './drizzle/pg',
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? 'mysql://root@127.0.0.1:3306/leaf',
+    url: process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/leaf',
   },
 })

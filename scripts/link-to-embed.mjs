@@ -1,16 +1,21 @@
-import mysql from 'mysql2/promise'
+import pg from 'pg'
 
 import { convertLegacyLinkBlocks } from '../src/components/editor/embed-legacy-links.ts'
 import {
   isEmbeddableUrl,
   resolveEmbedSource,
 } from '../src/components/editor/embed-providers.ts'
+import { postgresOptions, requiredUrl } from './database-connection.mjs'
 
 const apply = process.argv.includes('--apply')
 const batchSize = 200
 
 async function main() {
-  const connection = await mysql.createConnection(process.env.DATABASE_URL)
+  const connection = new pg.Client(
+    postgresOptions(requiredUrl(process.env, 'DATABASE_URL')),
+  )
+
+  await connection.connect()
   const providers = new Map()
   let cursor = ''
   let scanned = 0
@@ -18,8 +23,8 @@ async function main() {
   let embeds = 0
 
   for (;;) {
-    const [rows] = await connection.query(
-      'select id, content from documents where deleted_at is null and id > ? and content is not null order by id limit ?',
+    const { rows } = await connection.query(
+      'select id, content from documents where deleted_at is null and id > $1 and content is not null order by id limit $2',
       [cursor, batchSize],
     )
 
@@ -56,7 +61,7 @@ async function main() {
 
       if (apply) {
         await connection.query(
-          'update documents set content = ?, updated_at = now(3) where id = ?',
+          "update documents set content = $1, updated_at = (now() at time zone 'utc') where id = $2",
           [JSON.stringify(result.blocks), row.id],
         )
       }

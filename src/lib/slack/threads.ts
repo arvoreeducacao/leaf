@@ -62,7 +62,8 @@ export async function saveThread(link: SlackThreadLink): Promise<void> {
       messageTs: link.messageTs,
       viewId: link.viewId,
     })
-    .onDuplicateKeyUpdate({
+    .onConflictDoUpdate({
+      target: slackThreads.documentId,
       set: {
         channelId: link.channelId,
         messageTs: link.messageTs,

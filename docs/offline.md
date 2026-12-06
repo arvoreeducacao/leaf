@@ -10,12 +10,12 @@ losing the network and coming back loses nothing: the state is read from the
 browser's disk before any request.
 
 **The way back to the server.** With real-time on, the collaboration server is
-the only thing that writes the body to MySQL. When the room is slow to answer,
+the only thing that writes the body to the database. When the room is slow to answer,
 or the server is down (a deploy, a restart), a tab that holds the document on
 the device keeps editing it, and the changes stay in the local `Y.Doc` until the
 room comes back. A tab with no local copy shows the saved text read only,
 built in a throwaway `Y.Doc` that never joins the room, and switches to the
-live document when the room answers. Saving the body straight to MySQL in that
+live document when the room answers. Saving the body straight to the database in that
 window would make the room look outdated and get reseeded. The page says what is
 going on in a notice under the top bar: after 3 s of reconnecting, and with a
 retry button after 30 s. Only with real-time off does every change go into an

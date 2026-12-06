@@ -117,35 +117,58 @@ export function askTokens(query: string): Array<string> {
     .slice(0, MAX_ASK_TOKENS)
 }
 
-export function buildAskMatchExpression(query: string): string | null {
-  const tokens = askTokens(query)
-
-  if (tokens.length === 0) {
-    return null
-  }
-
-  return tokens.map((token) => `${token}*`).join(' ')
-}
-
-export function buildMatchExpression(query: string): string | null {
-  const tokens = queryTokens(query)
-
-  if (tokens.length === 0) {
-    return null
-  }
-
-  return tokens
-    .map((token) =>
-      token.length < MIN_INDEXED_TOKEN_LENGTH ? `${token}*` : `+${token}*`,
-    )
-    .join(' ')
-}
-
 export function foldForSearch(value: string): string {
   return value
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
+}
+
+export function searchableText(value: string): string {
+  return foldForSearch(value)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+function prefixTerms(tokens: ReadonlyArray<string>): Array<string> {
+  return tokens
+    .map((token) => searchableText(token).replace(/ /g, ''))
+    .filter((token) => token.length > 0)
+    .map((token) => `${token}:*`)
+}
+
+export type MatchExpression = Readonly<{ filter: string; rank: string }>
+
+export function buildAskMatchExpression(query: string): string | null {
+  const terms = prefixTerms(askTokens(query))
+
+  return terms.length === 0 ? null : terms.join(' | ')
+}
+
+export function buildMatchExpression(query: string): MatchExpression | null {
+  const tokens = queryTokens(query)
+  const any = prefixTerms(tokens)
+
+  if (any.length === 0) {
+    return null
+  }
+
+  const required = prefixTerms(
+    tokens.filter((token) => token.length >= MIN_INDEXED_TOKEN_LENGTH),
+  )
+
+  return {
+    filter: required.length > 0 ? required.join(' & ') : any.join(' | '),
+    rank: any.join(' | '),
+  }
+}
+
+function textQuery(expression: string) {
+  return sql`to_tsquery('simple', ${expression})`
+}
+
+function textVector(value: string) {
+  return sql`to_tsvector('simple', ${searchableText(value)})`
 }
 
 export function parseSnippet(value: string): Array<SearchSegment> {
@@ -228,9 +251,9 @@ export function documentBodyText(content: string | null): string {
 }
 
 async function selectRows<T>(query: SQL): Promise<Array<T>> {
-  const result = (await db.execute(query)) as unknown as [Array<T>, unknown]
+  const result = await db.execute(query)
 
-  return result[0]
+  return result.rows as Array<T>
 }
 
 type IndexableRow = Readonly<{
@@ -241,13 +264,17 @@ type IndexableRow = Readonly<{
 }>
 
 async function writeIndexRow(row: IndexableRow) {
+  const body = documentBodyText(row.content)
+
   await db.execute(sql`
-    insert into documents_fts (document_id, title, body, indexed_at)
-    values (${row.id}, ${row.title}, ${documentBodyText(row.content)}, ${row.updatedAt})
-    on duplicate key update
-      title = values(title),
-      body = values(body),
-      indexed_at = values(indexed_at)
+    insert into documents_fts (document_id, title, body, title_vector, body_vector, indexed_at)
+    values (${row.id}, ${row.title}, ${body}, ${textVector(row.title)}, ${textVector(body)}, ${row.updatedAt})
+    on conflict (document_id) do update set
+      title = excluded.title,
+      body = excluded.body,
+      title_vector = excluded.title_vector,
+      body_vector = excluded.body_vector,
+      indexed_at = excluded.indexed_at
   `)
 }
 
@@ -259,7 +286,7 @@ export async function removeDocumentFromIndex(documentId: string) {
 
 export async function indexDocument(documentId: string) {
   const rows = await selectRows<IndexableRow>(
-    sql`select id, title, content, updated_at as updatedAt from documents where id = ${documentId}`,
+    sql`select id, title, content, updated_at as "updatedAt" from documents where id = ${documentId}`,
   )
 
   const row = rows[0]
@@ -324,11 +351,11 @@ export async function reconcileSearchIndex(
   budget: number | null = null,
 ): Promise<number> {
   await db.execute(
-    sql`delete f from documents_fts f left join documents d on d.id = f.document_id where d.id is null`,
+    sql`delete from documents_fts f where not exists (select 1 from documents d where d.id = f.document_id)`,
   )
 
   const staleDocuments = sql`
-    select d.id as id, d.title as title, d.content as content, d.updated_at as updatedAt
+    select d.id as id, d.title as title, d.content as content, d.updated_at as "updatedAt"
     from documents d
     left join documents_fts f on f.document_id = d.id
     where f.document_id is null or f.indexed_at <> d.updated_at
@@ -395,6 +422,9 @@ export async function searchAccessibleDocuments(
     return []
   }
 
+  const filter = textQuery(match.filter)
+  const rank = textQuery(match.rank)
+
   const rows = await selectRows<IconHitRow>(sql`
     select
       d.id as id,
@@ -403,14 +433,14 @@ export async function searchAccessibleDocuments(
       f.body as body
     from documents_fts f
     join documents d on d.id = f.document_id
-    where match(f.title, f.body) against (${match} in boolean mode)
+    where f.search_vector @@ ${filter}
       and d.deleted_at is null
       and d.kind <> 'template'
       and ${accessCondition(viewer)}
     order by
-      (match(f.title) against (${match} in boolean mode) > 0) desc,
-      match(f.title) against (${match} in boolean mode) * 10
-      + match(f.body) against (${match} in boolean mode) desc,
+      (f.title_vector @@ ${filter}) desc,
+      ts_rank(f.title_vector, ${rank}) * 10
+      + ts_rank(f.body_vector, ${rank}) desc,
       d.updated_at desc
     limit ${limit}
   `)
@@ -442,6 +472,8 @@ export async function searchAccessibleDocumentBodies(
     return []
   }
 
+  const terms = textQuery(match)
+
   const rows = await selectRows<HitRow>(sql`
     select
       d.id as id,
@@ -449,13 +481,13 @@ export async function searchAccessibleDocumentBodies(
       f.body as body
     from documents_fts f
     join documents d on d.id = f.document_id
-    where match(f.title, f.body) against (${match} in boolean mode)
+    where f.search_vector @@ ${terms}
       and d.deleted_at is null
       and d.kind <> 'template'
       and ${accessCondition(viewer)}
     order by
-      match(f.title) against (${match} in boolean mode) * 10
-      + match(f.body) against (${match} in boolean mode) desc,
+      ts_rank(f.title_vector, ${terms}) * 10
+      + ts_rank(f.body_vector, ${terms}) desc,
       d.updated_at desc
     limit ${limit}
   `)

@@ -79,13 +79,13 @@ const filler = Array.from({ length: 160 }, () => 'palavra').join(' ')
 async function indexedDocumentCount(
   table: 'documents_fts' | 'document_chunks',
 ) {
-  const result = (await db.execute(
+  const result = await db.execute<{ total: number | string }>(
     table === 'documents_fts'
       ? sql`select count(distinct document_id) as total from documents_fts`
       : sql`select count(distinct document_id) as total from document_chunks`,
-  )) as unknown as [Array<{ total: number | string }>, unknown]
+  )
 
-  return Number(result[0][0].total)
+  return Number(result.rows[0].total)
 }
 
 async function seed() {

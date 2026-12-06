@@ -24,22 +24,25 @@ export async function recordDocumentVisit(
   await db
     .insert(documentVisits)
     .values({ userId, documentId, visitedAt })
-    .onDuplicateKeyUpdate({ set: { visitedAt } })
+    .onConflictDoUpdate({
+      target: [documentVisits.userId, documentVisits.documentId],
+      set: { visitedAt },
+    })
 }
 
 export async function listVisitedDocuments(
   viewer: ViewerKeys,
   limit: number,
 ): Promise<Array<DocumentSummary>> {
-  const result = (await db.execute(sql`
+  const result = await db.execute(sql`
     select
       d.id as id,
       d.title as title,
       d.icon as icon,
       d.kind as kind,
-      d.parent_id as parentId,
-      d.owner_id as ownerId,
-      d.updated_at as updatedAt
+      d.parent_id as "parentId",
+      d.owner_id as "ownerId",
+      d.updated_at as "updatedAt"
     from document_visits v
     join documents d on d.id = v.document_id
     where v.user_id = ${viewer.userId}
@@ -48,13 +51,15 @@ export async function listVisitedDocuments(
       and ${accessCondition(viewer)}
     order by v.visited_at desc
     limit ${limit}
-  `)) as unknown as [Array<VisitedRow>, unknown]
+  `)
 
-  return result[0].map(({ ownerId, updatedAt, ...row }) => ({
-    ...row,
-    updatedAt: new Date(updatedAt),
-    deletedAt: null,
-    owned: ownerId === viewer.userId,
-    shared: ownerId !== viewer.userId,
-  }))
+  return (result.rows as Array<VisitedRow>).map(
+    ({ ownerId, updatedAt, ...row }) => ({
+      ...row,
+      updatedAt: new Date(updatedAt),
+      deletedAt: null,
+      owned: ownerId === viewer.userId,
+      shared: ownerId !== viewer.userId,
+    }),
+  )
 }

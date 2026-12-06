@@ -8,13 +8,13 @@ the repository root gets you a working instance.
 
 ```bash
 pnpm install
-cp .env.example .env.local   # point DATABASE_URL at a MySQL 8 of your own
+cp .env.example .env.local   # point DATABASE_URL at a PostgreSQL 17 of your own
 pnpm dev
 ```
 
 `pnpm dev` starts three processes together: Next on `http://localhost:3000`, the
 S3 emulator on `4568`, and the collaboration server on `1234`. The migrations in
-`drizzle/mysql` run when the app boots. Create an account at `/signup` — there is
+`drizzle/pg` run when the app boots. Create an account at `/signup` — there is
 no email verification in development — and you are in.
 
 ## Tests
@@ -24,26 +24,26 @@ pnpm test        # unit (vitest)
 pnpm test:e2e    # Playwright, in its own sandbox (does not disturb the dev server)
 ```
 
-The tests need a real MySQL — there is no in-memory SQLite any more. Use a
+The tests need a real PostgreSQL — there is no in-memory SQLite any more. Use a
 throwaway one on your machine, never a shared or production server:
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --wait
 ```
 
-It is MySQL 8.4 on `127.0.0.1:3306` (user `root`, password `leaf`), with its data
+It is PostgreSQL 17 on `127.0.0.1:5432` (user `postgres`, password `leaf`), with its data
 in memory, so `docker compose -f docker-compose.test.yml down` wipes everything.
 `scripts/test-databases.sql` creates every database the suites use. Point the
 suites at it in `.env.local`:
 
 ```bash
-LEAF_TEST_DATABASE_URL=mysql://root:leaf@127.0.0.1:3306/leaf_test
-LEAF_E2E_DATABASE_URL=mysql://root:leaf@127.0.0.1:3306/leaf_e2e
-LEAF_E2E_REALTIME_DATABASE_URL=mysql://root:leaf@127.0.0.1:3306/leaf_e2e_realtime
+LEAF_TEST_DATABASE_URL=postgres://postgres:leaf@127.0.0.1:5432/leaf_test
+LEAF_E2E_DATABASE_URL=postgres://postgres:leaf@127.0.0.1:5432/leaf_e2e
+LEAF_E2E_REALTIME_DATABASE_URL=postgres://postgres:leaf@127.0.0.1:5432/leaf_e2e_realtime
 ```
 
 CI does the same for the unit suite: each run of the `test` job gets its own
-MySQL service container and throws it away at the end.
+PostgreSQL service container and throws it away at the end.
 
 Each vitest worker uses its own database `<LEAF_TEST_DATABASE_URL>_<VITEST_POOL_ID>`
 (`leaf_test_1` … `leaf_test_6`, with `maxWorkers: 6`), truncated between suites;
@@ -53,7 +53,7 @@ The E2E suite brings up four isolated environments: the default app on port 3100
 (database `leaf_e2e`), one with real-time on 3200 / ws 1235 (database
 `leaf_e2e_realtime`), one with `LEAF_ALLOWED_EMAIL_DOMAINS` set on 3300 (project
 `restricted`), and one with SSO wired to fake credentials on 3400 (project
-`sso`). The first two drop the tables of their database and apply the migrations
+`sso`). The first two drop the schemas of their database and apply the migrations
 before starting the server; the other two reuse the already-prepared `leaf_e2e`
 and so prepare nothing. `DATABASE_URL` is injected into the child process, so the
 dev `.env.local` is never used by the sandbox.
@@ -70,9 +70,9 @@ the environment:
 
 | Variable | Use |
 |---|---|
-| `DATABASE_URL` | `mysql://user:password@host:3306/leaf` — required; the app will not boot without it |
-| `DATABASE_POOL_SIZE` | `mysql2` pool size (default `10`) |
-| `DATABASE_IAM_AUTH` / `DATABASE_IAM_REGION` | Set `DATABASE_IAM_AUTH=true` on Aurora or RDS to log in with IAM database authentication instead of a password: `DATABASE_URL` carries no password (`mysql://user@host:3306/leaf`), every new connection signs a 15-minute token with the SDK default credential chain (instance role, IRSA, SSO profile), and TLS is verified against the AWS RDS CA. The region comes from `DATABASE_IAM_REGION`, then `AWS_REGION` |
+| `DATABASE_URL` | `postgres://user:password@host:5432/leaf` — required; the app will not boot without it |
+| `DATABASE_POOL_SIZE` | `pg` pool size (default `10`) |
+| `DATABASE_IAM_AUTH` / `DATABASE_IAM_REGION` | Set `DATABASE_IAM_AUTH=true` on Aurora or RDS to log in with IAM database authentication instead of a password: `DATABASE_URL` carries no password (`postgres://user@host:5432/leaf`, the user granted `rds_iam`), every new connection signs a 15-minute token with the SDK default credential chain (instance role, IRSA, SSO profile), and TLS is verified against the AWS RDS CA. The region comes from `DATABASE_IAM_REGION`, then `AWS_REGION` |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Image storage. Leave both keys unset on AWS to use the SDK default credential chain (instance role, IRSA, SSO profile); set one and the other is required |
 | `LEAF_REALTIME` / `LEAF_REALTIME_URL` (`wss://`) / `LEAF_REALTIME_SECRET` | Real-time collaboration (the ws runs as its own process) |
 | `LEAF_REALTIME_SERVER_URL` | Internal HTTP address of the collaboration process, used by the app to write into open rooms (default: `LEAF_REALTIME_URL` with `ws`/`wss` turned into `http`/`https`) |
@@ -175,7 +175,31 @@ Leaf's.
 
 ## Database
 
-Any MySQL 8 will do, with a dedicated user. The migrations in `drizzle/mysql` run
-when the app boots; `next build` does **not** touch the database. The seven old
-SQLite migrations are archived in `drizzle/sqlite-legacy/` and are no longer run.
+Any PostgreSQL 17 will do, with a dedicated user that owns the database (the
+migrations create the `drizzle` schema for their own bookkeeping). The migrations in
+`drizzle/pg` run when the app boots; `next build` does **not** touch the database.
+The MySQL migrations stay in `drizzle/mysql/` and the seven old SQLite ones in
+`drizzle/sqlite-legacy/`; neither runs any more.
+
+### Moving from MySQL
+
+`scripts/copy-mysql-to-postgres.mjs` copies an existing MySQL Leaf into an empty
+PostgreSQL. Stop the app first, so nothing writes to MySQL during the copy, then:
+
+```bash
+LEAF_MYSQL_URL=mysql://user@mysql-host:3306/leaf \
+DATABASE_URL=postgres://user@postgres-host:5432/leaf \
+DATABASE_IAM_AUTH=true AWS_REGION=us-east-1 \
+node scripts/copy-mysql-to-postgres.mjs
+```
+
+It applies the migrations to PostgreSQL, refuses to run if any table there already
+has rows, and copies every table with its ids in a single transaction: the foreign
+keys come off during the copy and go back on at the end, so a row that points
+nowhere stops the copy and nothing is written. It reads MySQL inside one consistent
+snapshot, rebuilds the full-text vectors from the indexed text, resets every
+sequence to the copied maximum and prints the row count of each table on both
+sides. `DATABASE_IAM_AUTH` applies to both URLs; leave it out and put the
+passwords in the URLs instead. PostgreSQL does not store the NUL character, so
+the few text values that carry one lose it, and the report says how many.
 

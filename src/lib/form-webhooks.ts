@@ -65,7 +65,10 @@ export async function saveFormWebhookUrl(viewId: string, url: string) {
   await db
     .insert(formWebhooks)
     .values({ createdAt: now, updatedAt: now, url, viewId })
-    .onDuplicateKeyUpdate({ set: { url, updatedAt: now } })
+    .onConflictDoUpdate({
+      target: formWebhooks.viewId,
+      set: { url, updatedAt: now },
+    })
 }
 
 export async function saveFormChannel(
@@ -78,7 +81,8 @@ export async function saveFormChannel(
   await db
     .insert(formWebhooks)
     .values({ channelId, channelName, createdAt: now, updatedAt: now, viewId })
-    .onDuplicateKeyUpdate({
+    .onConflictDoUpdate({
+      target: formWebhooks.viewId,
       set: { channelId, channelName, updatedAt: now },
     })
 }

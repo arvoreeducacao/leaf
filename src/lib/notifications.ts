@@ -65,7 +65,6 @@ async function insertOnce(
 ): Promise<boolean> {
   const result = await db
     .insert(notifications)
-    .ignore()
     .values({
       actorId: input.actorId,
       createdAt: input.now,
@@ -75,11 +74,9 @@ async function insertOnce(
       recipientId: input.recipientId,
       sourceKey: input.sourceKey,
     })
+    .onConflictDoNothing()
 
-  const affected = (result as unknown as [{ affectedRows?: number }])[0]
-    ?.affectedRows
-
-  return affected === 1
+  return result.rowCount === 1
 }
 
 export async function notifyAddedMentions(

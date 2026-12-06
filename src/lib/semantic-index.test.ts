@@ -92,35 +92,35 @@ type ChunkRow = Readonly<{
 }>
 
 async function chunkRowsOf(documentId: string): Promise<Array<ChunkRow>> {
-  const result = (await db.execute(sql`
+  const result = await db.execute<ChunkRow>(sql`
     select
-      chunk_index as chunkIndex,
+      chunk_index as "chunkIndex",
       body as body,
       model as model,
-      indexed_at as indexedAt,
+      indexed_at as "indexedAt",
       length(embedding) as bytes
     from document_chunks
     where document_id = ${documentId}
     order by chunk_index
-  `)) as unknown as [Array<ChunkRow>, unknown]
+  `)
 
-  return result[0]
+  return result.rows
 }
 
 async function indexedDocumentIds(): Promise<Array<string>> {
-  const result = (await db.execute(
-    sql`select distinct document_id as documentId from document_chunks order by document_id`,
-  )) as unknown as [Array<{ documentId: string }>, unknown]
+  const result = await db.execute<{ documentId: string }>(
+    sql`select distinct document_id as "documentId" from document_chunks order by document_id`,
+  )
 
-  return result[0].map((row) => row.documentId)
+  return result.rows.map((row) => row.documentId)
 }
 
 async function updatedAtOf(documentId: string): Promise<string> {
-  const result = (await db.execute(
-    sql`select updated_at as updatedAt from documents where id = ${documentId}`,
-  )) as unknown as [Array<{ updatedAt: string }>, unknown]
+  const result = await db.execute<{ updatedAt: string }>(
+    sql`select updated_at as "updatedAt" from documents where id = ${documentId}`,
+  )
 
-  return result[0][0].updatedAt
+  return result.rows[0].updatedAt
 }
 
 async function seed() {

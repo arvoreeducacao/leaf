@@ -1,17 +1,16 @@
 services:
   db:
-    image: mysql:8
+    image: postgres:17
     environment:
-      MYSQL_ROOT_PASSWORD: leaf
-      MYSQL_DATABASE: leaf
-    command: --default-authentication-plugin=caching_sha2_password
+      POSTGRES_PASSWORD: leaf
+      POSTGRES_DB: leaf
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pleaf"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
     volumes:
-      - db:/var/lib/mysql
+      - db:/var/lib/postgresql/data
 
   minio:
     image: minio/minio
@@ -38,7 +37,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: mysql://root:leaf@db:3306/leaf
+      DATABASE_URL: postgres://postgres:leaf@db:5432/leaf
       BETTER_AUTH_URL: http://localhost:3000
       BETTER_AUTH_SECRET: change-me-this-is-not-a-secret
       S3_ENDPOINT: http://minio:9000

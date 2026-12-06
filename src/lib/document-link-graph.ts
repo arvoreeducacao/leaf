@@ -168,9 +168,9 @@ export async function listDocumentLinks(
 }
 
 async function selectRows<T>(query: SQL): Promise<Array<T>> {
-  const result = (await db.execute(query)) as unknown as [Array<T>, unknown]
+  const result = await db.execute(query)
 
-  return result[0]
+  return result.rows as Array<T>
 }
 
 export async function organizationGraph(
@@ -182,8 +182,8 @@ export async function organizationGraph(
       d.title as title,
       d.icon as icon,
       d.kind as kind,
-      d.parent_id as parentId,
-      d.teamspace_id as teamspaceId
+      d.parent_id as "parentId",
+      d.teamspace_id as "teamspaceId"
     from documents d
     where d.deleted_at is null
       and d.kind <> 'template'

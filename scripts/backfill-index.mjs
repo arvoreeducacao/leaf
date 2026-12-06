@@ -102,6 +102,19 @@ function documentBodyText(content) {
     .slice(0, MAX_INDEXED_BODY)
 }
 
+function foldForSearch(value) {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+}
+
+function searchableText(value) {
+  return foldForSearch(value)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
 function chunkSourceOf(content) {
   return plainTextOf(content).slice(0, MAX_INDEXED_BODY)
 }
@@ -249,22 +262,6 @@ function encodeVector(vector) {
   return Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
 }
 
-function connectionOptions(url) {
-  const parsed = new URL(url)
-
-  return {
-    host: parsed.hostname,
-    port: parsed.port.length > 0 ? Number(parsed.port) : 3306,
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-    database: decodeURIComponent(parsed.pathname.replace(/^\//, '')),
-    charset: 'UTF8MB4_UNICODE_CI',
-    dateStrings: true,
-    timezone: 'Z',
-    supportBigNumbers: true,
-  }
-}
-
 function readConfig(env) {
   const dimensions = Number(env.LEAF_EMBEDDING_DIMENSIONS)
 
@@ -339,7 +336,7 @@ async function embedInBatches(config, values) {
 }
 
 async function countLiveDocuments(connection) {
-  const [rows] = await connection.query(
+  const { rows } = await connection.query(
     'select count(*) as total from documents where deleted_at is null',
   )
 
@@ -348,19 +345,19 @@ async function countLiveDocuments(connection) {
 
 async function backfillSearchIndex(connection) {
   await connection.query(
-    'delete f from documents_fts f left join documents d on d.id = f.document_id where d.id is null',
+    'delete from documents_fts f where not exists (select 1 from documents d where d.id = f.document_id)',
   )
 
   let done = 0
 
   for (;;) {
-    const [rows] = await connection.query(
-      `select d.id as id, d.title as title, d.content as content, d.updated_at as updatedAt
+    const { rows } = await connection.query(
+      `select d.id as id, d.title as title, d.content as content, d.updated_at::text as "updatedAt"
        from documents d
        left join documents_fts f on f.document_id = d.id
        where f.document_id is null or f.indexed_at <> d.updated_at
        order by d.updated_at desc
-       limit ?`,
+       limit $1`,
       [SEARCH_PAGE_SIZE],
     )
 
@@ -369,14 +366,25 @@ async function backfillSearchIndex(connection) {
     }
 
     for (const row of rows) {
+      const body = documentBodyText(row.content)
+
       await connection.query(
-        `insert into documents_fts (document_id, title, body, indexed_at)
-         values (?, ?, ?, ?)
-         on duplicate key update
-           title = values(title),
-           body = values(body),
-           indexed_at = values(indexed_at)`,
-        [row.id, row.title, documentBodyText(row.content), row.updatedAt],
+        `insert into documents_fts (document_id, title, body, title_vector, body_vector, indexed_at)
+         values ($1, $2, $3, to_tsvector('simple', $4), to_tsvector('simple', $5), $6)
+         on conflict (document_id) do update set
+           title = excluded.title,
+           body = excluded.body,
+           title_vector = excluded.title_vector,
+           body_vector = excluded.body_vector,
+           indexed_at = excluded.indexed_at`,
+        [
+          row.id,
+          row.title,
+          body,
+          searchableText(row.title),
+          searchableText(body),
+          row.updatedAt,
+        ],
       )
 
       done += 1
@@ -401,14 +409,19 @@ async function writeChunks(connection, row, chunks, vectors, model) {
           row.updatedAt,
         ])
 
-  await connection.query('delete from document_chunks where document_id = ?', [
+  await connection.query('delete from document_chunks where document_id = $1', [
     row.id,
   ])
 
+  const placeholders = values.map(
+    (_, index) =>
+      `($${index * 6 + 1}, $${index * 6 + 2}, $${index * 6 + 3}, $${index * 6 + 4}, $${index * 6 + 5}, $${index * 6 + 6})`,
+  )
+
   await connection.query(
     `insert into document_chunks (document_id, chunk_index, body, embedding, model, indexed_at)
-     values ?`,
-    [values],
+     values ${placeholders.join(', ')}`,
+    values.flat(),
   )
 }
 
@@ -416,19 +429,19 @@ async function backfillChunks(connection, config) {
   let done = 0
 
   for (;;) {
-    const [rows] = await connection.query(
-      `select d.id as id, d.title as title, d.content as content, d.updated_at as updatedAt
+    const { rows } = await connection.query(
+      `select d.id as id, d.title as title, d.content as content, d.updated_at::text as "updatedAt"
        from documents d
        left join document_chunks c on c.document_id = d.id and c.chunk_index = 0
        where d.deleted_at is null
          and (
            c.document_id is null
            or c.indexed_at <> d.updated_at
-           or c.model <> ?
-           or (length(c.embedding) > 0 and length(c.embedding) <> ?)
+           or c.model <> $1
+           or (length(c.embedding) > 0 and length(c.embedding) <> $2)
          )
        order by d.updated_at desc
-       limit ?`,
+       limit $3`,
       [config.model, config.dimensions * FLOAT_BYTES, CHUNK_PAGE_SIZE],
     )
 
@@ -474,10 +487,11 @@ async function main() {
   }
 
   const config = readConfig(process.env)
-  const mysql = (await import('mysql2/promise')).default
-  const connection = await mysql.createConnection(
-    connectionOptions(databaseUrl),
-  )
+  const pg = (await import('pg')).default
+  const { postgresOptions } = await import('./database-connection.mjs')
+  const connection = new pg.Client(postgresOptions(databaseUrl))
+
+  await connection.connect()
 
   try {
     const total = await countLiveDocuments(connection)

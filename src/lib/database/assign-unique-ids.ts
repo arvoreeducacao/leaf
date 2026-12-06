@@ -53,24 +53,12 @@ export async function reserveUniqueIdNumbers(
         ),
       )
 
-    if (rowsTouched(result) === 1) {
+    if (result.rowCount === 1) {
       return Array.from({ length: count }, (_, index) => config.next + index)
     }
   }
 
   return []
-}
-
-function rowsTouched(result: unknown): number {
-  if (Array.isArray(result)) {
-    const header = result[0] as { affectedRows?: unknown } | undefined
-
-    return typeof header?.affectedRows === 'number' ? header.affectedRows : 0
-  }
-
-  const header = result as { affectedRows?: unknown }
-
-  return typeof header?.affectedRows === 'number' ? header.affectedRows : 0
 }
 
 export async function seedUniqueIdProperty(

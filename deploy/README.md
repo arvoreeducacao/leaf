@@ -11,7 +11,7 @@ From the repository root:
 docker compose up
 ```
 
-That brings up MySQL, an S3-compatible store and the app on
+That brings up PostgreSQL, an S3-compatible store and the app on
 `http://localhost:3000`. Migrations run on boot. Create an account at `/signup`.
 
 The credentials in `docker-compose.yml` are placeholders and the compose file is
@@ -22,7 +22,7 @@ change `BETTER_AUTH_SECRET` and every password before pointing a domain at it.
 
 The pieces you need:
 
-- **MySQL 8** (or Aurora MySQL), reachable at `DATABASE_URL`
+- **PostgreSQL 17** (or RDS / Aurora PostgreSQL), reachable at `DATABASE_URL`
 - **An S3-compatible bucket** for uploads
 - **Two processes from the same image**: the Next.js app, and the collaboration
   server (`node scripts/dev-realtime.mjs`) that speaks the y-websocket protocol.

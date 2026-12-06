@@ -79,9 +79,9 @@ type VectorCache = {
 }
 
 async function selectRows<T>(query: SQL): Promise<Array<T>> {
-  const result = (await db.execute(query)) as unknown as [Array<T>, unknown]
+  const result = await db.execute(query)
 
-  return result[0]
+  return result.rows as Array<T>
 }
 
 function chunkSourceOf(content: string | null): string {
@@ -157,7 +157,7 @@ export async function removeDocumentChunks(documentId: string) {
 
 async function readDocument(documentId: string) {
   const rows = await selectRows<DocumentRow>(
-    sql`select id, title, content, updated_at as updatedAt from documents where id = ${documentId}`,
+    sql`select id, title, content, updated_at as "updatedAt" from documents where id = ${documentId}`,
   )
 
   return rows[0] ?? null
@@ -202,7 +202,7 @@ export async function reconcileSemanticIndex(
   }
 
   const stale = await selectRows<DocumentRow>(sql`
-    select d.id as id, d.title as title, d.content as content, d.updated_at as updatedAt
+    select d.id as id, d.title as title, d.content as content, d.updated_at as "updatedAt"
     from documents d
     left join document_chunks c on c.document_id = d.id and c.chunk_index = 0
     where d.deleted_at is null
@@ -272,9 +272,9 @@ async function readChunkStats(): Promise<ChunkStats> {
 async function readVectors(since: string | null): Promise<Array<CachedVector>> {
   const columns = sql`
     select
-      document_id as documentId,
-      chunk_index as chunkIndex,
-      indexed_at as indexedAt,
+      document_id as "documentId",
+      chunk_index as "chunkIndex",
+      indexed_at as "indexedAt",
       embedding as embedding
     from document_chunks
   `
@@ -454,7 +454,7 @@ export async function searchSemanticDocuments(
       d.id as id,
       d.title as title,
       d.icon as icon,
-      c.chunk_index as chunkIndex,
+      c.chunk_index as "chunkIndex",
       c.body as body
     from document_chunks c
     join documents d on d.id = c.document_id

@@ -166,17 +166,24 @@ beforeEach(async () => {
 
 describe('buildMatchExpression', () => {
   it('turns each word into a required prefix term', () => {
-    expect(buildMatchExpression('reading plan')).toBe('+reading* +plan*')
+    expect(buildMatchExpression('reading plan')).toEqual({
+      filter: 'reading:* & plan:*',
+      rank: 'reading:* | plan:*',
+    })
   })
 
   it('drops punctuation and boolean operators', () => {
-    expect(buildMatchExpression('  NEAR("a" OR b) -c  ')).toBe(
-      '+NEAR* a* OR* b* c*',
-    )
+    expect(buildMatchExpression('  NEAR("a" OR b) -c  ')).toEqual({
+      filter: 'near:*',
+      rank: 'near:* | a:* | or:* | b:* | c:*',
+    })
   })
 
   it('does not demand a word too short for the index to keep', () => {
-    expect(buildMatchExpression('Super Autor US')).toBe('+Super* +Autor* US*')
+    expect(buildMatchExpression('Super Autor US')).toEqual({
+      filter: 'super:* & autor:*',
+      rank: 'super:* | autor:* | us:*',
+    })
   })
 
   it('returns null when there is nothing to match', () => {
@@ -255,7 +262,7 @@ describe('askTokens', () => {
 describe('buildAskMatchExpression', () => {
   it('ranks by any word instead of demanding all of them', () => {
     expect(buildAskMatchExpression('como funciona o deploy do Leaf')).toBe(
-      'funciona* deploy* Leaf*',
+      'funciona:* | deploy:* | leaf:*',
     )
   })
 })
@@ -437,10 +444,10 @@ describe('index maintenance', () => {
     await indexDocument('doc-private')
     await removeDocumentFromIndex('doc-private')
 
-    const result = (await db.execute(
+    const result = await db.execute<{ total: string }>(
       sql`select count(*) as total from documents_fts where document_id = 'doc-private'`,
-    )) as unknown as [Array<{ total: number }>, unknown]
+    )
 
-    expect(Number(result[0][0].total)).toBe(0)
+    expect(Number(result.rows[0].total)).toBe(0)
   })
 })
