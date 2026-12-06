@@ -2,6 +2,10 @@ const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 const trustedHttpsRedirectHosts = new Set(['claude.ai', 'claude.com'])
 
+const trustedHttpsRedirectUris = new Set([
+  'https://antigravity.google/oauth-callback',
+])
+
 export type RegistrationBody = Readonly<Record<string, unknown>>
 
 export type RegistrationDecision =
@@ -15,6 +19,10 @@ function reject(error: string, description: string): RegistrationDecision {
 function classifyRedirectUri(value: unknown): 'https' | 'loopback' | 'invalid' {
   if (typeof value !== 'string') {
     return 'invalid'
+  }
+
+  if (trustedHttpsRedirectUris.has(value)) {
+    return 'https'
   }
 
   let url: URL
@@ -57,7 +65,7 @@ export function validateDynamicClientRegistration(
   if (kinds.has('invalid')) {
     return reject(
       'invalid_redirect_uri',
-      'redirect_uris must use https on claude.ai or claude.com, or http on localhost, 127.0.0.1 or [::1]',
+      'redirect_uris must use https on claude.ai or claude.com, https://antigravity.google/oauth-callback, or http on localhost, 127.0.0.1 or [::1]',
     )
   }
 
