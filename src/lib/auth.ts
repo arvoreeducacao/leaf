@@ -205,7 +205,7 @@ function mcpAuthorizationServerPlugins() {
 export const auth = betterAuth({
   appName: 'Leaf',
   database: drizzleAdapter(db, {
-    provider: 'mysql',
+    provider: 'pg',
     schema: {
       user: schema.user,
       session: schema.session,

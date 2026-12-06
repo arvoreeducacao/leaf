@@ -106,7 +106,7 @@ export async function joinOrganizationAsMember(
   await db
     .insert(organizationMembers)
     .values({ id: nanoid(12), orgId, userId, role: 'member' })
-    .onDuplicateKeyUpdate({ set: { orgId } })
+    .onConflictDoNothing()
 
   if (current.length === 0) {
     await attachOwnerDocuments(orgId, userId)
@@ -262,7 +262,7 @@ export async function acceptPendingInvites(
         userId,
         role: invite.role,
       })
-      .onDuplicateKeyUpdate({ set: { orgId: invite.orgId } })
+      .onConflictDoNothing()
 
     if (hadNoOrganization && joined.size === 0) {
       await attachOwnerDocuments(invite.orgId, userId)

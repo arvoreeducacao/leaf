@@ -1,5 +1,4 @@
-import { createConnection } from 'mysql2/promise'
-import type { Connection, RowDataPacket } from 'mysql2/promise'
+import pg from 'pg'
 
 import { normalizeCover, notionCoverValue } from '@/lib/document-cover'
 import { createNotionClient } from '@/lib/notion/api'
@@ -7,6 +6,8 @@ import type { NotionClient } from '@/lib/notion/api'
 import { assetKeyFor } from '@/lib/notion/paths'
 import { MAX_ASSET_BYTES } from '@/lib/notion/limits'
 import { storage } from '@/lib/storage'
+
+import { postgresOptions } from './database-connection.mjs'
 
 type Mode = 'dry-run' | 'apply'
 
@@ -43,38 +44,38 @@ function onlyDocumentOf(argv: ReadonlyArray<string>): string | null {
   return flag ? flag.split('=')[1] : null
 }
 
-async function query<T extends RowDataPacket>(
-  connection: Connection,
+async function query<T extends pg.QueryResultRow>(
+  connection: pg.Client,
   sql: string,
   values: ReadonlyArray<unknown> = [],
 ): Promise<Array<T>> {
-  const [rows] = await connection.query<Array<T>>(sql, values as Array<unknown>)
+  const { rows } = await connection.query<T>(sql, values as Array<unknown>)
 
   return rows
 }
 
 async function loadTargets(
-  connection: Connection,
+  connection: pg.Client,
   withRows: boolean,
   limit: number | null,
   onlyDocument: string | null,
 ): Promise<Array<Target>> {
   const kinds = withRows ? ['page', 'database', 'row'] : ['page', 'database']
-  const rows = await query<RowDataPacket>(
+  const rows = await query<pg.QueryResultRow>(
     connection,
-    `select nd.document_id as documentId,
-            nd.notion_id as notionId,
+    `select nd.document_id as "documentId",
+            nd.notion_id as "notionId",
             nd.kind as kind,
             d.title as title
        from notion_documents nd
        join documents d
          on d.id = nd.document_id
         and d.deleted_at is null
-      where nd.kind in (?)
+      where nd.kind = any($1)
         and (d.cover is null or d.cover = '')
-        and (? is null or d.id = ?)
+        and ($2::text is null or d.id = $2)
       order by nd.kind`,
-    [kinds, onlyDocument, onlyDocument],
+    [kinds, onlyDocument],
   )
 
   const targets = rows.map((row) => ({
@@ -115,8 +116,10 @@ async function main() {
     throw new Error('DATABASE_URL ausente')
   }
 
-  const connection = await createConnection(url)
-  const tokens = await query<RowDataPacket>(
+  const connection = new pg.Client(postgresOptions(url))
+
+  await connection.connect()
+  const tokens = await query<pg.QueryResultRow>(
     connection,
     'select access_token as token from notion_connections order by updated_at desc limit 1',
   )
@@ -184,7 +187,7 @@ async function main() {
     }
 
     if (mode === 'apply') {
-      await connection.execute('update documents set cover = ? where id = ?', [
+      await connection.query('update documents set cover = $1 where id = $2', [
         cover,
         target.documentId,
       ])

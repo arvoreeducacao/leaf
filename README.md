@@ -7,14 +7,14 @@
 ### The Notion-style workspace you can actually own
 
 Blocks, nested pages, databases, real-time collaboration and instant search —
-on your MySQL, in your cloud, under a licence that keeps it that way.
+on your PostgreSQL, in your cloud, under a licence that keeps it that way.
 
 <br>
 
 [![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-2f6f4e?style=flat-square)](LICENSE)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-111111?style=flat-square)](https://nextjs.org)
 [![React 19](https://img.shields.io/badge/React-19-149eca?style=flat-square)](https://react.dev)
-[![MySQL 8](https://img.shields.io/badge/MySQL-8-00758f?style=flat-square)](https://dev.mysql.com)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791?style=flat-square)](https://www.postgresql.org)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-one%20command-4c8f6a?style=flat-square)](docs/self-hosting.md)
 
 <br>
@@ -122,13 +122,13 @@ Open `http://localhost:3000`, create an account at `/signup`, and you are in.
 
 ```bash
 pnpm install
-cp .env.example .env.local   # point DATABASE_URL at a MySQL 8 of your own
+cp .env.example .env.local   # point DATABASE_URL at a PostgreSQL 17 of your own
 pnpm dev
 ```
 
 **Run it for your team** — [docs/self-hosting.md](docs/self-hosting.md) has
 every environment variable and the two processes to run. The short version:
-MySQL 8, an S3-compatible bucket, and the app.
+PostgreSQL 17, an S3-compatible bucket, and the app.
 
 ---
 
@@ -139,7 +139,7 @@ MySQL 8, an S3-compatible bucket, and the app.
 | Framework | Next.js 16 (App Router) · React 19 · TypeScript |
 | Editor | BlockNote on ProseMirror/Yjs |
 | Styling | Tailwind CSS v4 · shadcn/ui · Lucide |
-| Database | Drizzle ORM · MySQL 8 / Aurora MySQL |
+| Database | Drizzle ORM · PostgreSQL 17 / RDS / Aurora PostgreSQL |
 | Auth | better-auth — email and password, optional Google, optional company SSO over OAuth2/OIDC |
 | Files | Any S3-compatible store |
 | Real-time | A y-websocket server of its own |

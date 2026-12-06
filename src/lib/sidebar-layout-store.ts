@@ -25,5 +25,8 @@ export async function writeSidebarLayout(
   await db
     .insert(sidebarPreferences)
     .values({ sections, updatedAt, userId })
-    .onDuplicateKeyUpdate({ set: { sections, updatedAt } })
+    .onConflictDoUpdate({
+      target: sidebarPreferences.userId,
+      set: { sections, updatedAt },
+    })
 }

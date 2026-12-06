@@ -24,7 +24,7 @@ fix — go straight to a pull request. No issue needed.
 
 ```bash
 pnpm install
-cp .env.example .env.local   # point DATABASE_URL at a MySQL 8 of your own
+cp .env.example .env.local   # point DATABASE_URL at a PostgreSQL 17 of your own
 pnpm dev
 ```
 
@@ -33,7 +33,7 @@ emulator on `4568`, and the collaboration server on `1234`. Migrations run on
 boot. Create an account at `/signup` — there is no email verification in
 development.
 
-The tests need a real MySQL; there is no in-memory fallback. Run a throwaway
+The tests need a real PostgreSQL; there is no in-memory fallback. Run a throwaway
 one with `docker compose -f docker-compose.test.yml up -d --wait` and never
 point the suites at a shared or production server. See
 [docs/self-hosting.md](docs/self-hosting.md#tests).
@@ -42,7 +42,7 @@ point the suites at a shared or production server. See
 
 ```bash
 pnpm typecheck   # CI runs it
-pnpm test        # CI runs it too, against its own MySQL
+pnpm test        # CI runs it too, against its own PostgreSQL
 ```
 
 House rules that reviewers will otherwise ask you about:

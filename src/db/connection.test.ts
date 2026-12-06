@@ -2,16 +2,17 @@ import { describe, expect, it } from 'vitest'
 
 import { connectionOptions } from './connection'
 
-const URL_WITH_PASSWORD = 'mysql://leaf:s3cret@db.example.com:3306/leaf'
-const URL_WITHOUT_PASSWORD = 'mysql://leaf_app@db.example.com:3306/leaf'
+const URL_WITH_PASSWORD = 'postgres://leaf:s3cret@db.example.com:5432/leaf'
+const URL_WITHOUT_PASSWORD = 'postgres://leaf_app@db.example.com/leaf'
 
 describe('connectionOptions', () => {
   it('uses the password from the URL by default', () => {
     const options = connectionOptions(URL_WITH_PASSWORD, {})
 
     expect(options.password).toBe('s3cret')
-    expect(options.authPlugins).toBeUndefined()
     expect(options.ssl).toBeUndefined()
+    expect(options.port).toBe(5432)
+    expect(options.database).toBe('leaf')
   })
 
   it('signs a fresh IAM token for every new connection over verified TLS', async () => {
@@ -29,25 +30,22 @@ describe('connectionOptions', () => {
       },
     )
 
-    expect(options.password).toBeUndefined()
     expect(options.user).toBe('leaf_app')
     expect(options.database).toBe('leaf')
     expect(options.ssl).toMatchObject({ rejectUnauthorized: true })
+    expect((options.ssl as { ca: Array<string> }).ca.length).toBeGreaterThan(0)
 
-    const plugin = options.authPlugins?.mysql_clear_password
+    const password = options.password
 
-    expect(plugin).toBeDefined()
+    expect(typeof password).toBe('function')
 
-    const answer = plugin!({
-      connection: null as never,
-      command: null as never,
-    })
+    const sign = password as () => Promise<string>
 
-    expect(String(await answer(Buffer.alloc(0)))).toBe('token-1\0')
-    expect(String(await answer(Buffer.alloc(0)))).toBe('token-2\0')
+    expect(await sign()).toBe('token-1')
+    expect(await sign()).toBe('token-2')
     expect(targets[0]).toEqual({
       host: 'db.example.com',
-      port: 3306,
+      port: 5432,
       user: 'leaf_app',
       region: 'us-east-1',
     })
@@ -59,13 +57,20 @@ describe('connectionOptions', () => {
       AWS_REGION: 'us-east-1',
     })
 
-    expect(options.password).toBeUndefined()
-    expect(options.authPlugins?.mysql_clear_password).toBeDefined()
+    expect(typeof options.password).toBe('function')
   })
 
   it('refuses IAM without a region to sign with', () => {
     expect(() =>
       connectionOptions(URL_WITHOUT_PASSWORD, { DATABASE_IAM_AUTH: 'true' }),
     ).toThrow(/DATABASE_IAM_REGION/)
+  })
+
+  it('sizes the pool from DATABASE_POOL_SIZE', () => {
+    const options = connectionOptions(URL_WITH_PASSWORD, {
+      DATABASE_POOL_SIZE: '3',
+    })
+
+    expect(options.max).toBe(3)
   })
 })

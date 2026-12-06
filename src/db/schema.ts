@@ -1,23 +1,22 @@
 import { sql } from 'drizzle-orm'
 import {
-  type AnyMySqlColumn,
+  type AnyPgColumn,
   boolean,
   customType,
-  datetime,
   index,
-  int,
-  longtext,
-  mysqlEnum,
-  mysqlTable,
+  integer,
+  pgEnum,
+  pgTable,
   primaryKey,
   text,
+  timestamp,
   uniqueIndex,
   varchar,
-} from 'drizzle-orm/mysql-core'
+} from 'drizzle-orm/pg-core'
 
-const longblob = customType<{ data: Uint8Array; driverData: Buffer }>({
+const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
   dataType() {
-    return 'longblob'
+    return 'bytea'
   },
   fromDriver(value) {
     return new Uint8Array(value)
@@ -27,10 +26,93 @@ const longblob = customType<{ data: Uint8Array; driverData: Buffer }>({
   },
 })
 
+const jsonText = customType<{ data: unknown; driverData: string }>({
+  dataType() {
+    return 'text'
+  },
+  fromDriver(value) {
+    try {
+      return JSON.parse(value) as unknown
+    } catch {
+      return value
+    }
+  },
+  toDriver(value) {
+    return typeof value === 'string' ? value : JSON.stringify(value)
+  },
+})
+
 const AUTH_ID = 36
 const APP_ID = 21
 
-export const user = mysqlTable('user', {
+const utcNow = sql`(now() at time zone 'utc')`
+
+export const organizationRole = pgEnum('organization_role', [
+  'owner',
+  'admin',
+  'member',
+])
+
+export const inviteRole = pgEnum('invite_role', ['admin', 'member'])
+
+export const teamspaceAccess = pgEnum('teamspace_access', ['open', 'closed'])
+
+export const teamspaceRole = pgEnum('teamspace_role', ['owner', 'member'])
+
+export const accessRole = pgEnum('access_role', [
+  'viewer',
+  'commenter',
+  'editor',
+])
+
+export const documentKind = pgEnum('document_kind', [
+  'page',
+  'database',
+  'row',
+  'template',
+])
+
+export const databasePropertyType = pgEnum('database_property_type', [
+  'text',
+  'number',
+  'select',
+  'multiSelect',
+  'date',
+  'checkbox',
+  'url',
+  'person',
+  'status',
+  'uniqueId',
+  'files',
+])
+
+export const databaseViewType = pgEnum('database_view_type', [
+  'table',
+  'board',
+  'form',
+  'gallery',
+  'list',
+  'calendar',
+  'timeline',
+])
+
+export const commentOrigin = pgEnum('comment_origin', ['leaf', 'slack'])
+
+export const notificationKind = pgEnum('notification_kind', ['mention'])
+
+export const notionDocumentKind = pgEnum('notion_document_kind', [
+  'page',
+  'database',
+  'row',
+])
+
+export const githubDocumentKind = pgEnum('github_document_kind', [
+  'database',
+  'row',
+  'repo',
+])
+
+export const user = pgTable('user', {
   id: varchar('id', { length: AUTH_ID }).primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   email: varchar('email', { length: 255 }).notNull().unique(),
@@ -38,20 +120,20 @@ export const user = mysqlTable('user', {
     .$defaultFn(() => false)
     .notNull(),
   image: text('image'),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
     .$defaultFn(() => new Date())
     .notNull(),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
     .$defaultFn(() => new Date())
     .notNull(),
 })
 
-export const session = mysqlTable('session', {
+export const session = pgTable('session', {
   id: varchar('id', { length: AUTH_ID }).primaryKey(),
-  expiresAt: datetime('expires_at', { mode: 'date', fsp: 3 }).notNull(),
+  expiresAt: timestamp('expires_at', { mode: 'date', precision: 3 }).notNull(),
   token: varchar('token', { length: 255 }).notNull().unique(),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }).notNull(),
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 }).notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 }).notNull(),
   ipAddress: varchar('ip_address', { length: 64 }),
   userAgent: varchar('user_agent', { length: 512 }),
   userId: varchar('user_id', { length: AUTH_ID })
@@ -59,7 +141,7 @@ export const session = mysqlTable('session', {
     .references(() => user.id, { onDelete: 'cascade' }),
 })
 
-export const account = mysqlTable('account', {
+export const account = pgTable('account', {
   id: varchar('id', { length: AUTH_ID }).primaryKey(),
   issuer: varchar('issuer', { length: 255 }),
   accountId: varchar('account_id', { length: 255 }).notNull(),
@@ -70,34 +152,34 @@ export const account = mysqlTable('account', {
   accessToken: text('access_token'),
   refreshToken: text('refresh_token'),
   idToken: text('id_token'),
-  accessTokenExpiresAt: datetime('access_token_expires_at', {
+  accessTokenExpiresAt: timestamp('access_token_expires_at', {
     mode: 'date',
-    fsp: 3,
+    precision: 3,
   }),
-  refreshTokenExpiresAt: datetime('refresh_token_expires_at', {
+  refreshTokenExpiresAt: timestamp('refresh_token_expires_at', {
     mode: 'date',
-    fsp: 3,
+    precision: 3,
   }),
   scope: varchar('scope', { length: 512 }),
   password: varchar('password', { length: 512 }),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }).notNull(),
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 }).notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 }).notNull(),
 })
 
-export const verification = mysqlTable('verification', {
+export const verification = pgTable('verification', {
   id: varchar('id', { length: AUTH_ID }).primaryKey(),
   identifier: varchar('identifier', { length: 255 }).notNull(),
   value: varchar('value', { length: 2048 }).notNull(),
-  expiresAt: datetime('expires_at', { mode: 'date', fsp: 3 }).notNull(),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+  expiresAt: timestamp('expires_at', { mode: 'date', precision: 3 }).notNull(),
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
     .$defaultFn(() => new Date())
     .notNull(),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
     .$defaultFn(() => new Date())
     .notNull(),
 })
 
-export const passkey = mysqlTable(
+export const passkey = pgTable(
   'passkey',
   {
     id: varchar('id', { length: AUTH_ID }).primaryKey(),
@@ -107,11 +189,11 @@ export const passkey = mysqlTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     credentialID: varchar('credential_id', { length: 255 }).notNull(),
-    counter: int('counter').notNull(),
+    counter: integer('counter').notNull(),
     deviceType: varchar('device_type', { length: 64 }).notNull(),
     backedUp: boolean('backed_up').notNull(),
     transports: varchar('transports', { length: 255 }),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .$defaultFn(() => new Date())
       .notNull(),
     aaguid: varchar('aaguid', { length: 64 }),
@@ -122,17 +204,17 @@ export const passkey = mysqlTable(
   ],
 )
 
-export const organizations = mysqlTable('organizations', {
+export const organizations = pgTable('organizations', {
   id: varchar('id', { length: APP_ID }).primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   icon: varchar('icon', { length: 1024 }),
   inviteToken: varchar('invite_token', { length: 64 }).unique(),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
     .notNull()
-    .default(sql`CURRENT_TIMESTAMP(3)`),
+    .default(utcNow),
 })
 
-export const organizationMembers = mysqlTable(
+export const organizationMembers = pgTable(
   'organization_members',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -142,12 +224,10 @@ export const organizationMembers = mysqlTable(
     userId: varchar('user_id', { length: AUTH_ID })
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    role: mysqlEnum('role', ['owner', 'admin', 'member'])
+    role: organizationRole('role').notNull().default('member'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default('member'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('organization_members_org_user_unq').on(
@@ -158,7 +238,7 @@ export const organizationMembers = mysqlTable(
   ],
 )
 
-export const organizationInvites = mysqlTable(
+export const organizationInvites = pgTable(
   'organization_invites',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -166,10 +246,10 @@ export const organizationInvites = mysqlTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     email: varchar('email', { length: 255 }).notNull(),
-    role: mysqlEnum('role', ['admin', 'member']).notNull().default('member'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    role: inviteRole('role').notNull().default('member'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('organization_invites_org_email_unq').on(
@@ -180,7 +260,7 @@ export const organizationInvites = mysqlTable(
   ],
 )
 
-export const teamspaces = mysqlTable(
+export const teamspaces = pgTable(
   'teamspaces',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -188,15 +268,15 @@ export const teamspaces = mysqlTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 255 }).notNull(),
-    access: mysqlEnum('access', ['open', 'closed']).notNull().default('open'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    access: teamspaceAccess('access').notNull().default('open'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [index('teamspaces_org_id_idx').on(table.orgId)],
 )
 
-export const teamspaceMembers = mysqlTable(
+export const teamspaceMembers = pgTable(
   'teamspace_members',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -206,10 +286,10 @@ export const teamspaceMembers = mysqlTable(
     userId: varchar('user_id', { length: AUTH_ID })
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    role: mysqlEnum('role', ['owner', 'member']).notNull().default('member'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    role: teamspaceRole('role').notNull().default('member'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('teamspace_members_teamspace_user_unq').on(
@@ -220,7 +300,7 @@ export const teamspaceMembers = mysqlTable(
   ],
 )
 
-export const documents = mysqlTable(
+export const documents = pgTable(
   'documents',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -228,7 +308,7 @@ export const documents = mysqlTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     parentId: varchar('parent_id', { length: APP_ID }).references(
-      (): AnyMySqlColumn => documents.id,
+      (): AnyPgColumn => documents.id,
       { onDelete: 'set null' },
     ),
     orgId: varchar('org_id', { length: APP_ID }).references(
@@ -239,30 +319,28 @@ export const documents = mysqlTable(
       () => teamspaces.id,
       { onDelete: 'set null' },
     ),
-    orgAccess: mysqlEnum('org_access', ['viewer', 'commenter', 'editor']),
-    kind: mysqlEnum('kind', ['page', 'database', 'row', 'template'])
-      .notNull()
-      .default('page'),
+    orgAccess: accessRole('org_access'),
+    kind: documentKind('kind').notNull().default('page'),
     title: varchar('title', { length: 500 }).notNull().default('Sem título'),
     icon: varchar('icon', { length: 1024 }),
     cover: varchar('cover', { length: 2048 }),
-    coverPosition: int('cover_position').notNull().default(50),
+    coverPosition: integer('cover_position').notNull().default(50),
     coverCredit: varchar('cover_credit', { length: 1024 }),
-    content: longtext('content'),
-    properties: longtext('properties'),
+    content: text('content'),
+    properties: text('properties'),
     defaultTemplateId: varchar('default_template_id', {
       length: APP_ID,
-    }).references((): AnyMySqlColumn => documents.id, {
+    }).references((): AnyPgColumn => documents.id, {
       onDelete: 'set null',
     }),
     publicToken: varchar('public_token', { length: 64 }).unique(),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+      .default(utcNow),
+    updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
-    deletedAt: datetime('deleted_at', { mode: 'date', fsp: 3 }),
+      .default(utcNow),
+    deletedAt: timestamp('deleted_at', { mode: 'date', precision: 3 }),
   },
   (table) => [
     index('documents_owner_id_idx').on(table.ownerId),
@@ -273,7 +351,7 @@ export const documents = mysqlTable(
   ],
 )
 
-export const databaseProperties = mysqlTable(
+export const databaseProperties = pgTable(
   'database_properties',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -281,26 +359,12 @@ export const databaseProperties = mysqlTable(
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 120 }).notNull(),
-    type: mysqlEnum('type', [
-      'text',
-      'number',
-      'select',
-      'multiSelect',
-      'date',
-      'checkbox',
-      'url',
-      'person',
-      'status',
-      'uniqueId',
-      'files',
-    ])
+    type: databasePropertyType('type').notNull().default('text'),
+    options: text('options'),
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default('text'),
-    options: longtext('options'),
-    position: int('position').notNull().default(0),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     index('database_properties_database_id_position_idx').on(
@@ -310,7 +374,7 @@ export const databaseProperties = mysqlTable(
   ],
 )
 
-export const databaseViews = mysqlTable(
+export const databaseViews = pgTable(
   'database_views',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -318,23 +382,13 @@ export const databaseViews = mysqlTable(
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 120 }).notNull(),
-    type: mysqlEnum('type', [
-      'table',
-      'board',
-      'form',
-      'gallery',
-      'list',
-      'calendar',
-      'timeline',
-    ])
-      .notNull()
-      .default('table'),
-    config: longtext('config'),
+    type: databaseViewType('type').notNull().default('table'),
+    config: text('config'),
     publicToken: varchar('public_token', { length: 64 }).unique(),
-    position: int('position').notNull().default(0),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     index('database_views_database_id_position_idx').on(
@@ -344,7 +398,7 @@ export const databaseViews = mysqlTable(
   ],
 )
 
-export const formWebhooks = mysqlTable('form_webhooks', {
+export const formWebhooks = pgTable('form_webhooks', {
   viewId: varchar('view_id', { length: APP_ID })
     .primaryKey()
     .references(() => databaseViews.id, { onDelete: 'cascade' }),
@@ -353,15 +407,15 @@ export const formWebhooks = mysqlTable('form_webhooks', {
   channelName: varchar('channel_name', { length: 120 }),
   pullThread: boolean('pull_thread').notNull().default(true),
   pushComments: boolean('push_comments').notNull().default(true),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
     .notNull()
-    .default(sql`CURRENT_TIMESTAMP(3)`),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+    .default(utcNow),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
     .notNull()
-    .default(sql`CURRENT_TIMESTAMP(3)`),
+    .default(utcNow),
 })
 
-export const slackThreads = mysqlTable(
+export const slackThreads = pgTable(
   'slack_threads',
   {
     documentId: varchar('document_id', { length: APP_ID })
@@ -373,9 +427,9 @@ export const slackThreads = mysqlTable(
     ),
     channelId: varchar('channel_id', { length: 32 }).notNull(),
     messageTs: varchar('message_ts', { length: 32 }).notNull(),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('slack_threads_channel_message_ts_idx').on(
@@ -385,21 +439,18 @@ export const slackThreads = mysqlTable(
   ],
 )
 
-export const documentRealtimeState = mysqlTable(
-  'document_realtime_state',
-  {
-    documentId: varchar('document_id', { length: APP_ID })
-      .primaryKey()
-      .references(() => documents.id, { onDelete: 'cascade' }),
-    identity: varchar('identity', { length: 24 }).notNull(),
-    state: longblob('state').notNull(),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
-  },
-)
+export const documentRealtimeState = pgTable('document_realtime_state', {
+  documentId: varchar('document_id', { length: APP_ID })
+    .primaryKey()
+    .references(() => documents.id, { onDelete: 'cascade' }),
+  identity: varchar('identity', { length: 24 }).notNull(),
+  state: bytea('state').notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
+    .notNull()
+    .default(utcNow),
+})
 
-export const documentShares = mysqlTable(
+export const documentShares = pgTable(
   'document_shares',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -407,12 +458,10 @@ export const documentShares = mysqlTable(
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
     granteeEmail: varchar('grantee_email', { length: 255 }).notNull(),
-    role: mysqlEnum('role', ['viewer', 'commenter', 'editor'])
+    role: accessRole('role').notNull().default('viewer'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default('viewer'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('document_shares_doc_email_unq').on(
@@ -423,7 +472,7 @@ export const documentShares = mysqlTable(
   ],
 )
 
-export const documentVersions = mysqlTable(
+export const documentVersions = pgTable(
   'document_versions',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -431,12 +480,15 @@ export const documentVersions = mysqlTable(
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
     title: varchar('title', { length: 500 }).notNull(),
-    content: longtext('content'),
+    content: text('content'),
     authorId: varchar('author_id', { length: AUTH_ID }).references(
       () => user.id,
       { onDelete: 'set null' },
     ),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
+    createdAt: timestamp('created_at', {
+      mode: 'date',
+      precision: 3,
+    }).notNull(),
   },
   (table) => [
     index('document_versions_document_id_created_at_idx').on(
@@ -447,7 +499,7 @@ export const documentVersions = mysqlTable(
   ],
 )
 
-export const comments = mysqlTable(
+export const comments = pgTable(
   'comments',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -455,7 +507,7 @@ export const comments = mysqlTable(
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
     parentId: varchar('parent_id', { length: APP_ID }).references(
-      (): AnyMySqlColumn => comments.id,
+      (): AnyPgColumn => comments.id,
       { onDelete: 'cascade' },
     ),
     blockId: varchar('block_id', { length: 64 }),
@@ -464,14 +516,20 @@ export const comments = mysqlTable(
       { onDelete: 'set null' },
     ),
     body: varchar('body', { length: 2000 }).notNull(),
-    origin: mysqlEnum('origin', ['leaf', 'slack']).notNull().default('leaf'),
+    origin: commentOrigin('origin').notNull().default('leaf'),
     externalId: varchar('external_id', { length: 64 }),
     externalAuthorId: varchar('external_author_id', { length: 32 }),
     externalAuthorName: varchar('external_author_name', { length: 255 }),
     externalAuthorImage: varchar('external_author_image', { length: 1024 }),
-    resolvedAt: datetime('resolved_at', { mode: 'date', fsp: 3 }),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }).notNull(),
+    resolvedAt: timestamp('resolved_at', { mode: 'date', precision: 3 }),
+    createdAt: timestamp('created_at', {
+      mode: 'date',
+      precision: 3,
+    }).notNull(),
+    updatedAt: timestamp('updated_at', {
+      mode: 'date',
+      precision: 3,
+    }).notNull(),
   },
   (table) => [
     index('comments_document_id_created_at_idx').on(
@@ -487,7 +545,7 @@ export const comments = mysqlTable(
   ],
 )
 
-export const notifications = mysqlTable(
+export const notifications = pgTable(
   'notifications',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -501,10 +559,13 @@ export const notifications = mysqlTable(
     documentId: varchar('document_id', { length: APP_ID })
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
-    kind: mysqlEnum('kind', ['mention']).notNull().default('mention'),
+    kind: notificationKind('kind').notNull().default('mention'),
     sourceKey: varchar('source_key', { length: 64 }).notNull(),
-    readAt: datetime('read_at', { mode: 'date', fsp: 3 }),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
+    readAt: timestamp('read_at', { mode: 'date', precision: 3 }),
+    createdAt: timestamp('created_at', {
+      mode: 'date',
+      precision: 3,
+    }).notNull(),
   },
   (table) => [
     uniqueIndex('notifications_recipient_document_source_idx').on(
@@ -521,7 +582,7 @@ export const notifications = mysqlTable(
   ],
 )
 
-export const notionDocuments = mysqlTable(
+export const notionDocuments = pgTable(
   'notion_documents',
   {
     userId: varchar('user_id', { length: AUTH_ID })
@@ -532,16 +593,14 @@ export const notionDocuments = mysqlTable(
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
     parentNotionId: varchar('parent_notion_id', { length: 64 }),
-    kind: mysqlEnum('kind', ['page', 'database', 'row'])
+    kind: notionDocumentKind('kind').notNull().default('page'),
+    lastEditedAt: timestamp('last_edited_at', { mode: 'date', precision: 3 }),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default('page'),
-    lastEditedAt: datetime('last_edited_at', { mode: 'date', fsp: 3 }),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+      .default(utcNow),
+    updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.notionId] }),
@@ -553,7 +612,7 @@ export const notionDocuments = mysqlTable(
   ],
 )
 
-export const githubDocuments = mysqlTable(
+export const githubDocuments = pgTable(
   'github_documents',
   {
     userId: varchar('user_id', { length: AUTH_ID })
@@ -563,13 +622,11 @@ export const githubDocuments = mysqlTable(
     documentId: varchar('document_id', { length: APP_ID })
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
-    kind: mysqlEnum('kind', ['database', 'row', 'repo'])
+    kind: githubDocumentKind('kind').notNull().default('row'),
+    updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 }),
+    syncedAt: timestamp('synced_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default('row'),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }),
-    syncedAt: datetime('synced_at', { mode: 'date', fsp: 3 })
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.githubId] }),
@@ -577,7 +634,7 @@ export const githubDocuments = mysqlTable(
   ],
 )
 
-export const notionConnections = mysqlTable('notion_connections', {
+export const notionConnections = pgTable('notion_connections', {
   userId: varchar('user_id', { length: AUTH_ID })
     .primaryKey()
     .references(() => user.id, { onDelete: 'cascade' }),
@@ -585,25 +642,25 @@ export const notionConnections = mysqlTable('notion_connections', {
   workspaceId: varchar('workspace_id', { length: 64 }),
   workspaceName: varchar('workspace_name', { length: 255 }),
   botId: varchar('bot_id', { length: 64 }),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
     .notNull()
-    .default(sql`CURRENT_TIMESTAMP(3)`),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+    .default(utcNow),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
     .notNull()
-    .default(sql`CURRENT_TIMESTAMP(3)`),
+    .default(utcNow),
 })
 
-export const sidebarPreferences = mysqlTable('sidebar_preferences', {
+export const sidebarPreferences = pgTable('sidebar_preferences', {
   userId: varchar('user_id', { length: AUTH_ID })
     .primaryKey()
     .references(() => user.id, { onDelete: 'cascade' }),
-  sections: longtext('sections').notNull(),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+  sections: text('sections').notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
     .notNull()
-    .default(sql`CURRENT_TIMESTAMP(3)`),
+    .default(utcNow),
 })
 
-export const documentFavorites = mysqlTable(
+export const documentFavorites = pgTable(
   'document_favorites',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -613,10 +670,10 @@ export const documentFavorites = mysqlTable(
     documentId: varchar('document_id', { length: APP_ID })
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
-    position: int('position').notNull().default(0),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 })
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('document_favorites_user_document_idx').on(
@@ -627,7 +684,7 @@ export const documentFavorites = mysqlTable(
   ],
 )
 
-export const documentVisits = mysqlTable(
+export const documentVisits = pgTable(
   'document_visits',
   {
     userId: varchar('user_id', { length: AUTH_ID })
@@ -636,19 +693,19 @@ export const documentVisits = mysqlTable(
     documentId: varchar('document_id', { length: APP_ID })
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
-    visitedAt: datetime('visited_at', { mode: 'date', fsp: 3 }).notNull(),
+    visitedAt: timestamp('visited_at', {
+      mode: 'date',
+      precision: 3,
+    }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.documentId] }),
-    index('document_visits_user_visited_idx').on(
-      table.userId,
-      table.visitedAt,
-    ),
+    index('document_visits_user_visited_idx').on(table.userId, table.visitedAt),
     index('document_visits_document_id_idx').on(table.documentId),
   ],
 )
 
-export const documentLinks = mysqlTable(
+export const documentLinks = pgTable(
   'document_links',
   {
     sourceId: varchar('source_id', { length: APP_ID })
@@ -665,14 +722,14 @@ export const documentLinks = mysqlTable(
   ],
 )
 
-export const documentLinkScans = mysqlTable('document_link_scans', {
+export const documentLinkScans = pgTable('document_link_scans', {
   documentId: varchar('document_id', { length: APP_ID })
     .primaryKey()
     .references(() => documents.id, { onDelete: 'cascade' }),
-  scannedAt: datetime('scanned_at', { mode: 'date', fsp: 3 }).notNull(),
+  scannedAt: timestamp('scanned_at', { mode: 'date', precision: 3 }).notNull(),
 })
 
-export const databaseViewDrafts = mysqlTable(
+export const databaseViewDrafts = pgTable(
   'database_view_drafts',
   {
     id: varchar('id', { length: APP_ID }).primaryKey(),
@@ -682,10 +739,10 @@ export const databaseViewDrafts = mysqlTable(
     userId: varchar('user_id', { length: AUTH_ID })
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    config: longtext('config'),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 })
+    config: text('config'),
+    updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 })
       .notNull()
-      .default(sql`CURRENT_TIMESTAMP(3)`),
+      .default(utcNow),
   },
   (table) => [
     uniqueIndex('database_view_drafts_view_user_idx').on(
@@ -725,17 +782,17 @@ export type NotionConnection = typeof notionConnections.$inferSelect
 
 const OAUTH_CLIENT_ID = 64
 
-export const jwks = mysqlTable('jwks', {
+export const jwks = pgTable('jwks', {
   id: varchar('id', { length: AUTH_ID }).primaryKey(),
   publicKey: text('public_key').notNull(),
   privateKey: text('private_key').notNull(),
   alg: varchar('alg', { length: 16 }),
   crv: varchar('crv', { length: 16 }),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
-  expiresAt: datetime('expires_at', { mode: 'date', fsp: 3 }),
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 }).notNull(),
+  expiresAt: timestamp('expires_at', { mode: 'date', precision: 3 }),
 })
 
-export const oauthClients = mysqlTable(
+export const oauthClients = pgTable(
   'oauth_clients',
   {
     id: varchar('id', { length: AUTH_ID }).primaryKey(),
@@ -748,24 +805,23 @@ export const oauthClients = mysqlTable(
     skipConsent: boolean('skip_consent'),
     enableEndSession: boolean('enable_end_session'),
     subjectType: varchar('subject_type', { length: 16 }),
-    scopes: text('scopes'),
-    clientCredentialsScopes: text('client_credentials_scopes'),
-    userId: varchar('user_id', { length: AUTH_ID }).references(
-      () => user.id,
-      { onDelete: 'set null' },
-    ),
+    scopes: jsonText('scopes'),
+    clientCredentialsScopes: jsonText('client_credentials_scopes'),
+    userId: varchar('user_id', { length: AUTH_ID }).references(() => user.id, {
+      onDelete: 'set null',
+    }),
     referenceId: varchar('reference_id', { length: 64 }),
     name: varchar('name', { length: 255 }),
     uri: varchar('uri', { length: 2048 }),
     icon: varchar('icon', { length: 2048 }),
-    contacts: text('contacts'),
+    contacts: jsonText('contacts'),
     tos: varchar('tos', { length: 2048 }),
     policy: varchar('policy', { length: 2048 }),
     softwareId: varchar('software_id', { length: 255 }),
     softwareVersion: varchar('software_version', { length: 64 }),
     softwareStatement: text('software_statement'),
-    redirectUris: text('redirect_uris').notNull(),
-    postLogoutRedirectUris: text('post_logout_redirect_uris'),
+    redirectUris: jsonText('redirect_uris').notNull(),
+    postLogoutRedirectUris: jsonText('post_logout_redirect_uris'),
     backchannelLogoutUri: varchar('backchannel_logout_uri', { length: 2048 }),
     backchannelLogoutSessionRequired: boolean(
       'backchannel_logout_session_required',
@@ -776,40 +832,40 @@ export const oauthClients = mysqlTable(
     applicationType: varchar('application_type', { length: 16 }),
     jwks: text('jwks'),
     jwksUri: varchar('jwks_uri', { length: 2048 }),
-    grantTypes: text('grant_types'),
-    responseTypes: text('response_types'),
+    grantTypes: jsonText('grant_types'),
+    responseTypes: jsonText('response_types'),
     requirePKCE: boolean('require_pkce'),
     dpopBoundAccessTokens: boolean('dpop_bound_access_tokens')
       .notNull()
       .default(false),
-    metadata: text('metadata'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }),
+    metadata: jsonText('metadata'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 }),
+    updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 }),
   },
   (table) => [index('oauth_clients_user_id_idx').on(table.userId)],
 )
 
-export const oauthResources = mysqlTable('oauth_resources', {
+export const oauthResources = pgTable('oauth_resources', {
   id: varchar('id', { length: AUTH_ID }).primaryKey(),
   identifier: varchar('identifier', { length: 512 }).notNull().unique(),
   name: varchar('name', { length: 255 }).notNull(),
-  accessTokenTtl: int('access_token_ttl'),
-  refreshTokenTtl: int('refresh_token_ttl'),
+  accessTokenTtl: integer('access_token_ttl'),
+  refreshTokenTtl: integer('refresh_token_ttl'),
   signingAlgorithm: varchar('signing_algorithm', { length: 16 }),
   signingKeyId: varchar('signing_key_id', { length: AUTH_ID }),
-  allowedScopes: text('allowed_scopes'),
-  customClaims: text('custom_claims'),
+  allowedScopes: jsonText('allowed_scopes'),
+  customClaims: jsonText('custom_claims'),
   dpopBoundAccessTokensRequired: boolean('dpop_bound_access_tokens_required')
     .notNull()
     .default(false),
   disabled: boolean('disabled').notNull().default(false),
-  policyVersion: int('policy_version').notNull().default(1),
-  metadata: text('metadata'),
-  createdAt: datetime('created_at', { mode: 'date', fsp: 3 }),
-  updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }),
+  policyVersion: integer('policy_version').notNull().default(1),
+  metadata: jsonText('metadata'),
+  createdAt: timestamp('created_at', { mode: 'date', precision: 3 }),
+  updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 }),
 })
 
-export const oauthClientResources = mysqlTable(
+export const oauthClientResources = pgTable(
   'oauth_client_resources',
   {
     id: varchar('id', { length: AUTH_ID }).primaryKey(),
@@ -819,8 +875,8 @@ export const oauthClientResources = mysqlTable(
     resourceId: varchar('resource_id', { length: 512 })
       .notNull()
       .references(() => oauthResources.identifier, { onDelete: 'cascade' }),
-    metadata: text('metadata'),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }),
+    metadata: jsonText('metadata'),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 }),
   },
   (table) => [
     uniqueIndex('oauth_client_resources_client_resource_unq').on(
@@ -830,7 +886,7 @@ export const oauthClientResources = mysqlTable(
   ],
 )
 
-export const oauthRefreshTokens = mysqlTable(
+export const oauthRefreshTokens = pgTable(
   'oauth_refresh_tokens',
   {
     id: varchar('id', { length: AUTH_ID }).primaryKey(),
@@ -847,20 +903,20 @@ export const oauthRefreshTokens = mysqlTable(
       .references(() => user.id, { onDelete: 'cascade' }),
     referenceId: varchar('reference_id', { length: 64 }),
     authorizationCodeId: varchar('authorization_code_id', { length: 255 }),
-    resources: text('resources'),
-    requestedUserInfoClaims: text('requested_user_info_claims'),
-    scopes: text('scopes').notNull(),
-    confirmation: text('confirmation'),
+    resources: jsonText('resources'),
+    requestedUserInfoClaims: jsonText('requested_user_info_claims'),
+    scopes: jsonText('scopes').notNull(),
+    confirmation: jsonText('confirmation'),
     rotationReplayResponse: text('rotation_replay_response'),
-    rotationReplayExpiresAt: datetime('rotation_replay_expires_at', {
+    rotationReplayExpiresAt: timestamp('rotation_replay_expires_at', {
       mode: 'date',
-      fsp: 3,
+      precision: 3,
     }),
-    rotatedAt: datetime('rotated_at', { mode: 'date', fsp: 3 }),
-    authTime: datetime('auth_time', { mode: 'date', fsp: 3 }),
-    revoked: datetime('revoked', { mode: 'date', fsp: 3 }),
-    expiresAt: datetime('expires_at', { mode: 'date', fsp: 3 }),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }),
+    rotatedAt: timestamp('rotated_at', { mode: 'date', precision: 3 }),
+    authTime: timestamp('auth_time', { mode: 'date', precision: 3 }),
+    revoked: timestamp('revoked', { mode: 'date', precision: 3 }),
+    expiresAt: timestamp('expires_at', { mode: 'date', precision: 3 }),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 }),
   },
   (table) => [
     index('oauth_refresh_tokens_client_id_idx').on(table.clientId),
@@ -872,7 +928,7 @@ export const oauthRefreshTokens = mysqlTable(
   ],
 )
 
-export const oauthAccessTokens = mysqlTable(
+export const oauthAccessTokens = pgTable(
   'oauth_access_tokens',
   {
     id: varchar('id', { length: AUTH_ID }).primaryKey(),
@@ -884,23 +940,22 @@ export const oauthAccessTokens = mysqlTable(
       () => session.id,
       { onDelete: 'set null' },
     ),
-    userId: varchar('user_id', { length: AUTH_ID }).references(
-      () => user.id,
-      { onDelete: 'cascade' },
-    ),
+    userId: varchar('user_id', { length: AUTH_ID }).references(() => user.id, {
+      onDelete: 'cascade',
+    }),
     referenceId: varchar('reference_id', { length: 64 }),
     authorizationCodeId: varchar('authorization_code_id', { length: 255 }),
     refreshId: varchar('refresh_id', { length: AUTH_ID }).references(
       () => oauthRefreshTokens.id,
       { onDelete: 'set null' },
     ),
-    resources: text('resources'),
-    requestedUserInfoClaims: text('requested_user_info_claims'),
-    scopes: text('scopes').notNull(),
-    confirmation: text('confirmation'),
-    revoked: datetime('revoked', { mode: 'date', fsp: 3 }),
-    expiresAt: datetime('expires_at', { mode: 'date', fsp: 3 }),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }),
+    resources: jsonText('resources'),
+    requestedUserInfoClaims: jsonText('requested_user_info_claims'),
+    scopes: jsonText('scopes').notNull(),
+    confirmation: jsonText('confirmation'),
+    revoked: timestamp('revoked', { mode: 'date', precision: 3 }),
+    expiresAt: timestamp('expires_at', { mode: 'date', precision: 3 }),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 }),
   },
   (table) => [
     index('oauth_access_tokens_client_id_idx').on(table.clientId),
@@ -913,23 +968,22 @@ export const oauthAccessTokens = mysqlTable(
   ],
 )
 
-export const oauthConsents = mysqlTable(
+export const oauthConsents = pgTable(
   'oauth_consents',
   {
     id: varchar('id', { length: AUTH_ID }).primaryKey(),
     clientId: varchar('client_id', { length: OAUTH_CLIENT_ID })
       .notNull()
       .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
-    userId: varchar('user_id', { length: AUTH_ID }).references(
-      () => user.id,
-      { onDelete: 'cascade' },
-    ),
+    userId: varchar('user_id', { length: AUTH_ID }).references(() => user.id, {
+      onDelete: 'cascade',
+    }),
     referenceId: varchar('reference_id', { length: 64 }),
-    resources: text('resources'),
-    requestedUserInfoClaims: text('requested_user_info_claims'),
-    scopes: text('scopes').notNull(),
-    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }),
-    updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }),
+    resources: jsonText('resources'),
+    requestedUserInfoClaims: jsonText('requested_user_info_claims'),
+    scopes: jsonText('scopes').notNull(),
+    createdAt: timestamp('created_at', { mode: 'date', precision: 3 }),
+    updatedAt: timestamp('updated_at', { mode: 'date', precision: 3 }),
   },
   (table) => [
     index('oauth_consents_client_id_idx').on(table.clientId),
@@ -937,9 +991,9 @@ export const oauthConsents = mysqlTable(
   ],
 )
 
-export const oauthClientAssertions = mysqlTable('oauth_client_assertions', {
+export const oauthClientAssertions = pgTable('oauth_client_assertions', {
   id: varchar('id', { length: 128 }).primaryKey(),
-  expiresAt: datetime('expires_at', { mode: 'date', fsp: 3 }).notNull(),
+  expiresAt: timestamp('expires_at', { mode: 'date', precision: 3 }).notNull(),
 })
 
 export type Jwk = typeof jwks.$inferSelect

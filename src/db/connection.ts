@@ -4,13 +4,17 @@ import { join } from 'node:path'
 import { Signer } from '@aws-sdk/rds-signer'
 import awsSslProfiles from 'aws-ssl-profiles'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
-import { drizzle } from 'drizzle-orm/mysql2'
-import { migrate } from 'drizzle-orm/mysql2/migrator'
-import mysql from 'mysql2/promise'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import pg from 'pg'
 
 import * as schema from './schema'
 
-export const MIGRATIONS_FOLDER = 'drizzle/mysql'
+export const MIGRATIONS_FOLDER = 'drizzle/pg'
+export const MIGRATIONS_SCHEMA = 'drizzle'
+export const MIGRATIONS_TABLE = '__drizzle_migrations'
+
+pg.defaults.parseInputDatesAsUTC = true
 
 export function databaseUrl() {
   const url = process.env.DATABASE_URL?.trim()
@@ -65,7 +69,7 @@ function authentication(
   password: string,
   env: DatabaseEnv,
   tokenSource: IamTokenSource,
-): mysql.PoolOptions {
+): pg.PoolConfig {
   if (env.DATABASE_IAM_AUTH?.trim() !== 'true') {
     return { password }
   }
@@ -74,10 +78,7 @@ function authentication(
 
   return {
     ssl: { ca: awsSslProfiles.ca, rejectUnauthorized: true },
-    authPlugins: {
-      mysql_clear_password: () => async () =>
-        Buffer.from(`${await tokenSource({ ...target, region })}\0`),
-    },
+    password: () => tokenSource({ ...target, region }),
   }
 }
 
@@ -85,12 +86,12 @@ export function connectionOptions(
   url: string,
   env: DatabaseEnv = process.env,
   tokenSource: IamTokenSource = rdsIamToken,
-): mysql.PoolOptions {
+): pg.PoolConfig {
   const parsed = new URL(url)
 
   const target = {
     host: parsed.hostname,
-    port: parsed.port.length > 0 ? Number(parsed.port) : 3306,
+    port: parsed.port.length > 0 ? Number(parsed.port) : 5432,
     user: decodeURIComponent(parsed.username),
   }
 
@@ -103,90 +104,108 @@ export function connectionOptions(
       tokenSource,
     ),
     database: decodeURIComponent(parsed.pathname.replace(/^\//, '')),
-    charset: 'UTF8MB4_UNICODE_CI',
-    dateStrings: true,
-    timezone: 'Z',
-    supportBigNumbers: true,
-    connectionLimit: Number(env.DATABASE_POOL_SIZE ?? 10),
-    enableKeepAlive: true,
+    max: Number(env.DATABASE_POOL_SIZE ?? 10),
+    keepAlive: true,
   }
 }
 
-export function createPool(url: string, extra: mysql.PoolOptions = {}) {
-  return mysql.createPool({ ...connectionOptions(url), ...extra })
+export function createPool(url: string, extra: pg.PoolConfig = {}) {
+  const pool = new pg.Pool({ ...connectionOptions(url), ...extra })
+
+  pool.on('error', (error) => {
+    console.error('database pool error', error)
+  })
+
+  return pool
 }
 
 const BUILD_PHASE = 'phase-production-build'
-const LOCK_TIMEOUT_SECONDS = 120
+const LOCK_TIMEOUT_MS = 120_000
+const LOCK_POLL_MS = 500
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 async function withMigrationLock<T>(
-  pool: mysql.Pool,
-  run: () => Promise<T>,
+  pool: pg.Pool,
+  run: (client: pg.PoolClient) => Promise<T>,
 ): Promise<T> {
-  const connection = await pool.getConnection()
-
-  const [databases] = (await connection.query(
-    'select database() as name',
-  )) as unknown as [Array<{ name: string }>, unknown]
-
-  const lock = `leaf:migrations:${databases[0]?.name ?? 'default'}`
-
-  const [acquired] = (await connection.query(
-    'select get_lock(?, ?) as granted',
-    [lock, LOCK_TIMEOUT_SECONDS],
-  )) as unknown as [Array<{ granted: number | null }>, unknown]
-
-  if (acquired[0]?.granted !== 1) {
-    connection.release()
-
-    throw new Error(`could not acquire the migration lock ${lock}`)
-  }
+  const client = await pool.connect()
 
   try {
-    return await run()
+    const { rows: databases } = await client.query<{ name: string }>(
+      'select current_database() as name',
+    )
+
+    const lock = `leaf:migrations:${databases[0]?.name ?? 'default'}`
+    const deadline = Date.now() + LOCK_TIMEOUT_MS
+
+    for (;;) {
+      const { rows } = await client.query<{ granted: boolean }>(
+        'select pg_try_advisory_lock(hashtext($1)) as granted',
+        [lock],
+      )
+
+      if (rows[0]?.granted === true) {
+        break
+      }
+
+      if (Date.now() >= deadline) {
+        throw new Error(`could not acquire the migration lock ${lock}`)
+      }
+
+      await wait(LOCK_POLL_MS)
+    }
+
+    try {
+      return await run(client)
+    } finally {
+      await client.query('select pg_advisory_unlock(hashtext($1))', [lock])
+    }
   } finally {
-    await connection.query('do release_lock(?)', [lock])
-    connection.release()
+    client.release()
   }
 }
 
-const MIGRATIONS_TABLE = '__drizzle_migrations'
+async function alignRecordedTimestamps(client: pg.PoolClient, folder: string) {
+  const { rows } = await client.query<{ name: string | null }>(
+    'select to_regclass($1) as name',
+    [`"${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}"`],
+  )
 
-async function alignRecordedTimestamps(pool: mysql.Pool, folder: string) {
-  const [tables] = (await pool.query('show tables like ?', [
-    MIGRATIONS_TABLE,
-  ])) as unknown as [Array<unknown>, unknown]
-
-  if (tables.length === 0) {
+  if (!rows[0]?.name) {
     return
   }
 
   for (const migration of readMigrationFiles({ migrationsFolder: folder })) {
-    await pool.query(
-      `update \`${MIGRATIONS_TABLE}\` set created_at = ? where hash = ? and created_at <> ?`,
-      [migration.folderMillis, migration.hash, migration.folderMillis],
+    await client.query(
+      `update "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" set created_at = $1 where hash = $2 and created_at <> $1`,
+      [migration.folderMillis, migration.hash],
     )
   }
 }
 
-export async function runMigrations(pool: mysql.Pool) {
+export async function runMigrations(pool: pg.Pool) {
   const folder = join(process.cwd(), MIGRATIONS_FOLDER)
 
   if (!existsSync(folder) || process.env.NEXT_PHASE === BUILD_PHASE) {
     return
   }
 
-  await withMigrationLock(pool, async () => {
-    await alignRecordedTimestamps(pool, folder)
+  await withMigrationLock(pool, async (client) => {
+    await alignRecordedTimestamps(client, folder)
 
-    await migrate(drizzle(pool, { schema, mode: 'default' }), {
+    await migrate(drizzle(client, { schema }), {
       migrationsFolder: folder,
+      migrationsSchema: MIGRATIONS_SCHEMA,
+      migrationsTable: MIGRATIONS_TABLE,
     })
   })
 }
 
 export function gated<T extends object>(pool: T, ready: Promise<unknown>): T {
-  const deferred = new Set(['query', 'execute', 'getConnection'])
+  const deferred = new Set(['query', 'connect'])
 
   return new Proxy(pool, {
     get(target, property) {
@@ -208,6 +227,6 @@ export function gated<T extends object>(pool: T, ready: Promise<unknown>): T {
   })
 }
 
-export function connect(pool: mysql.Pool, ready: Promise<unknown>) {
-  return drizzle(gated(pool, ready), { schema, mode: 'default' })
+export function connect(pool: pg.Pool, ready: Promise<unknown>) {
+  return drizzle(gated(pool, ready), { schema })
 }

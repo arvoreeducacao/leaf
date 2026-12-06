@@ -39,27 +39,29 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
-      mysql:
-        image: mysql:8.4
+      postgres:
+        image: postgres:17
         env:
-          MYSQL_ROOT_PASSWORD: leaf
+          POSTGRES_PASSWORD: leaf
         ports:
-          - 3306:3306
+          - 5432:5432
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pleaf"
+          --health-cmd="pg_isready -h 127.0.0.1 -U postgres"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
 
     env:
-      LEAF_TEST_DATABASE_URL: mysql://root:leaf@127.0.0.1:3306/leaf_test
+      LEAF_TEST_DATABASE_URL: postgres://postgres:leaf@127.0.0.1:5432/leaf_test
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Create the test databases
-        run: mysql -h 127.0.0.1 -P 3306 -u root -pleaf < scripts/test-databases.sql
+        run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres -f scripts/test-databases.sql
+        env:
+          PGPASSWORD: leaf
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4

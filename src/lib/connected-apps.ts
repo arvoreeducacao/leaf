@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 
 import { db } from '@/db'
 import {
@@ -18,8 +18,12 @@ export type ConnectedApp = Readonly<{
   updatedAt: string | null
 }>
 
-function parseScopes(raw: string | null): Array<string> {
-  if (!raw) {
+function parseScopes(raw: unknown): Array<string> {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is string => typeof item === 'string')
+  }
+
+  if (typeof raw !== 'string' || raw.length === 0) {
     return []
   }
 
@@ -50,7 +54,7 @@ export async function listConnectedApps(
     .from(oauthConsents)
     .innerJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
     .where(eq(oauthConsents.userId, userId))
-    .orderBy(desc(oauthConsents.updatedAt))
+    .orderBy(sql`${oauthConsents.updatedAt} desc nulls last`)
 
   return rows.map((row) => ({
     consentId: row.consentId,

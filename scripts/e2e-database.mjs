@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { drizzle } from 'drizzle-orm/mysql2'
-import { migrate } from 'drizzle-orm/mysql2/migrator'
-import mysql from 'mysql2/promise'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import pg from 'pg'
+
+import { postgresOptions } from './database-connection.mjs'
 
 export function loadLocalEnv(projectRoot) {
   const file = join(projectRoot, '.env.local')
@@ -33,43 +35,28 @@ export function sandboxDatabaseUrl(key, database) {
 }
 
 export async function prepareDatabase(url, projectRoot) {
-  const parsed = new URL(url)
-  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''))
+  const options = { ...postgresOptions(url), connectionTimeoutMillis: 20_000 }
 
-  const options = {
-    host: parsed.hostname,
-    port: parsed.port.length > 0 ? Number(parsed.port) : 3306,
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-    database,
-    connectTimeout: 20_000,
-  }
+  const client = new pg.Client(options)
 
-  const connection = await mysql.createConnection({
-    ...options,
-    multipleStatements: true,
-  })
+  await client.connect()
 
-  const [tables] = await connection.query(
-    'select table_name as name from information_schema.tables where table_schema = ?',
-    [database],
-  )
-
-  if (tables.length > 0) {
-    const list = tables.map((table) => `\`${table.name}\``).join(', ')
-
-    await connection.query(
-      `set foreign_key_checks = 0; drop table ${list}; set foreign_key_checks = 1;`,
+  try {
+    await client.query(
+      'drop schema if exists drizzle cascade; drop schema if exists public cascade; create schema public',
     )
+  } finally {
+    await client.end()
   }
 
-  await connection.end()
+  const pool = new pg.Pool(options)
 
-  const pool = mysql.createPool({ ...options, dateStrings: true })
-
-  await migrate(drizzle(pool), {
-    migrationsFolder: join(projectRoot, 'drizzle/mysql'),
-  })
-
-  await pool.end()
+  try {
+    await migrate(drizzle(pool), {
+      migrationsFolder: join(projectRoot, 'drizzle/pg'),
+      migrationsSchema: 'drizzle',
+    })
+  } finally {
+    await pool.end()
+  }
 }

@@ -134,10 +134,7 @@ export async function persistDocumentContentIfUnchanged(
       and(eq(documents.id, id), eq(documents.updatedAt, expectedUpdatedAt)),
     )
 
-  const affected = (result as unknown as [{ affectedRows?: number }])[0]
-    ?.affectedRows
-
-  if (affected === 0) {
+  if (result.rowCount === 0) {
     return 'conflict'
   }
 

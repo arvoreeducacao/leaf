@@ -8,22 +8,6 @@ const RETRY_DELAY = 2000
 const MAX_RETRY_DELAY = 30000
 const UNRESOLVED_SAMPLE = 20
 
-function connectionOptions(url) {
-  const parsed = new URL(url)
-
-  return {
-    host: parsed.hostname,
-    port: parsed.port.length > 0 ? Number(parsed.port) : 3306,
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-    database: decodeURIComponent(parsed.pathname.replace(/^\//, '')),
-    charset: 'UTF8MB4_UNICODE_CI',
-    dateStrings: true,
-    timezone: 'Z',
-    supportBigNumbers: true,
-  }
-}
-
 function readConfig(argv) {
   const database = argv.find((value) => value.startsWith('--database='))
 
@@ -99,7 +83,7 @@ async function notionRequest(path, token, body) {
 }
 
 async function loadNotionToken(connection) {
-  const [rows] = await connection.query(
+  const { rows } = await connection.query(
     'select access_token as token from notion_connections order by updated_at desc limit 1',
   )
 
@@ -111,9 +95,9 @@ async function loadNotionToken(connection) {
 }
 
 async function loadPeopleByLabel(connection) {
-  const [rows] = await connection.query(
+  const { rows } = await connection.query(
     `select u.id as id, u.email as email, u.name as name
-       from user u
+       from "user" u
        join organization_members m on m.user_id = u.id`,
   )
   const byLabel = new Map()
@@ -135,8 +119,8 @@ async function loadPeopleByLabel(connection) {
 }
 
 async function loadDatabases(connection, databaseId) {
-  const [rows] = await connection.query(
-    `select distinct d.id as id, d.title as title, nd.notion_id as notionId
+  const { rows } = await connection.query(
+    `select distinct d.id as id, d.title as title, nd.notion_id as "notionId"
        from database_properties p
        join documents d
          on d.id = p.database_id
@@ -144,7 +128,7 @@ async function loadDatabases(connection, databaseId) {
         and d.deleted_at is null
        join notion_documents nd on nd.document_id = d.id
       where p.type = 'person'
-        ${databaseId ? 'and d.id = ?' : ''}`,
+        ${databaseId ? 'and d.id = $1' : ''}`,
     databaseId ? [databaseId] : [],
   )
 
@@ -156,9 +140,9 @@ async function loadDatabases(connection, databaseId) {
 }
 
 async function loadPropertyIdByName(connection, databaseId) {
-  const [rows] = await connection.query(
+  const { rows } = await connection.query(
     `select id, name from database_properties
-      where database_id = ? and type = 'person'
+      where database_id = $1 and type = 'person'
       order by position`,
     [databaseId],
   )
@@ -174,11 +158,11 @@ async function loadPropertyIdByName(connection, databaseId) {
 }
 
 async function loadRowsByNotionId(connection, databaseId) {
-  const [rows] = await connection.query(
-    `select d.id as id, d.properties as properties, nd.notion_id as notionId
+  const { rows } = await connection.query(
+    `select d.id as id, d.properties as properties, nd.notion_id as "notionId"
        from documents d
        join notion_documents nd on nd.document_id = d.id
-      where d.parent_id = ?
+      where d.parent_id = $1
         and d.kind = 'row'
         and d.deleted_at is null`,
     [databaseId],
@@ -279,8 +263,8 @@ async function repairRow(connection, notionRow, row, propertyIdByName, context) 
   }
 
   if (context.apply) {
-    await connection.execute(
-      'update documents set properties = ? where id = ?',
+    await connection.query(
+      'update documents set properties = $1 where id = $2',
       [JSON.stringify(values), row.id],
     )
   }
@@ -353,10 +337,11 @@ async function main() {
   }
 
   const config = readConfig(process.argv)
-  const mysql = (await import('mysql2/promise')).default
-  const connection = await mysql.createConnection(
-    connectionOptions(databaseUrl),
-  )
+  const pg = (await import('pg')).default
+  const { postgresOptions } = await import('./database-connection.mjs')
+  const connection = new pg.Client(postgresOptions(databaseUrl))
+
+  await connection.connect()
 
   try {
     const context = {

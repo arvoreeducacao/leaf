@@ -2,7 +2,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import mysql from 'mysql2/promise'
+import pg from 'pg'
 import * as Y from 'yjs'
 
 import { loadLocalEnv, sandboxDatabaseUrl } from '../scripts/e2e-database.mjs'
@@ -54,29 +54,34 @@ async function changeRole(page: Page, email: string, role: string) {
 async function queryDatabase<T>(sql: string, values: Array<string>) {
   loadLocalEnv(process.cwd())
 
-  const connection = await mysql.createConnection(
-    sandboxDatabaseUrl('LEAF_E2E_REALTIME_DATABASE_URL', 'leaf_e2e_realtime'),
-  )
+  const client = new pg.Client({
+    connectionString: sandboxDatabaseUrl(
+      'LEAF_E2E_REALTIME_DATABASE_URL',
+      'leaf_e2e_realtime',
+    ),
+  })
+
+  await client.connect()
 
   try {
-    const [rows] = await connection.query(sql, values)
+    const result = await client.query(sql, values)
 
-    return rows as T
+    return result.rows as T
   } finally {
-    await connection.end()
+    await client.end()
   }
 }
 
 async function markEmailVerified(email: string) {
   await queryDatabase(
-    'update `user` set email_verified = true where email = ?',
+    'update "user" set email_verified = true where email = $1',
     [email],
   )
 }
 
 async function roomIdentity(documentId: string) {
   const rows = await queryDatabase<Array<{ identity: string }>>(
-    'select identity from document_realtime_state where document_id = ?',
+    'select identity from document_realtime_state where document_id = $1',
     [documentId],
   )
 
@@ -152,14 +157,14 @@ function startCollaborationServer() {
 
 async function setTrashed(documentId: string, trashed: boolean) {
   await queryDatabase(
-    `update documents set deleted_at = ${trashed ? 'now(3)' : 'null'} where id = ?`,
+    `update documents set deleted_at = ${trashed ? "(now() at time zone 'utc')" : 'null'} where id = $1`,
     [documentId],
   )
 }
 
 async function savedContent(documentId: string) {
   const rows = await queryDatabase<Array<{ content: string | null }>>(
-    'select content from documents where id = ?',
+    'select content from documents where id = $1',
     [documentId],
   )
 
@@ -168,7 +173,7 @@ async function savedContent(documentId: string) {
 
 async function savedTitle(documentId: string) {
   const rows = await queryDatabase<Array<{ title: string }>>(
-    'select title from documents where id = ?',
+    'select title from documents where id = $1',
     [documentId],
   )
 
@@ -177,13 +182,13 @@ async function savedTitle(documentId: string) {
 
 async function createVersion(documentId: string) {
   await queryDatabase(
-    'insert into document_versions (id, document_id, title, content, author_id, created_at) select ?, id, title, content, owner_id, now(3) - interval 1 hour from documents where id = ?',
+    "insert into document_versions (id, document_id, title, content, author_id, created_at) select $1, id, title, content, owner_id, (now() at time zone 'utc') - interval '1 hour' from documents where id = $2",
     [`version-${documentId}`, documentId],
   )
 }
 
 async function nestUnder(childId: string, parentId: string) {
-  await queryDatabase('update documents set parent_id = ? where id = ?', [
+  await queryDatabase('update documents set parent_id = $1 where id = $2', [
     parentId,
     childId,
   ])
@@ -193,7 +198,7 @@ async function saveOutsideTheRoom(documentId: string, text: string) {
   const blocks = JSON.parse(await savedContent(documentId)) as Array<unknown>
 
   await queryDatabase(
-    'update documents set content = ?, updated_at = now(3) where id = ?',
+    "update documents set content = $1, updated_at = (now() at time zone 'utc') where id = $2",
     [
       JSON.stringify([
         ...blocks,

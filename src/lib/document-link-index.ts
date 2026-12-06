@@ -227,13 +227,19 @@ async function writeLinks(source: SourceRow) {
     await db
       .insert(documentLinks)
       .values(rows)
-      .onDuplicateKeyUpdate({ set: { context: sql`values(context)` } })
+      .onConflictDoUpdate({
+        target: [documentLinks.sourceId, documentLinks.targetId],
+        set: { context: sql`excluded.context` },
+      })
   }
 
   await db
     .insert(documentLinkScans)
     .values({ documentId: source.id, scannedAt: source.updatedAt })
-    .onDuplicateKeyUpdate({ set: { scannedAt: source.updatedAt } })
+    .onConflictDoUpdate({
+      target: documentLinkScans.documentId,
+      set: { scannedAt: source.updatedAt },
+    })
 }
 
 const sourceColumns = {

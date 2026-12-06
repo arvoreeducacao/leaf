@@ -1,5 +1,5 @@
-import { createConnection } from 'mysql2/promise'
-import type { Connection, RowDataPacket } from 'mysql2/promise'
+import pg from 'pg'
+
 import { createNotionClient } from '@/lib/notion/api'
 import { loadDatabaseSources } from '@/lib/notion/data-sources'
 import type { NotionClient, NotionPageObject } from '@/lib/notion/api'
@@ -17,6 +17,8 @@ import type {
   SelectOption,
 } from '@/lib/database/values'
 import type { DatabasePropertyType } from '@/db/schema'
+
+import { postgresOptions } from './database-connection.mjs'
 
 type Mode = 'verify' | 'dry-run' | 'apply'
 
@@ -62,22 +64,22 @@ function limitOf(argv: ReadonlyArray<string>): number | null {
   return flag ? Number(flag.split('=')[1]) : null
 }
 
-async function query<T extends RowDataPacket>(
-  connection: Connection,
+async function query<T extends pg.QueryResultRow>(
+  connection: pg.Client,
   sql: string,
   values: ReadonlyArray<unknown> = [],
 ): Promise<Array<T>> {
-  const [rows] = await connection.query<Array<T>>(sql, values as Array<unknown>)
+  const { rows } = await connection.query<T>(sql, values as Array<unknown>)
 
   return rows
 }
 
-async function loadStrayRows(connection: Connection): Promise<Array<StrayRow>> {
-  const rows = await query<RowDataPacket>(
+async function loadStrayRows(connection: pg.Client): Promise<Array<StrayRow>> {
+  const rows = await query<pg.QueryResultRow>(
     connection,
-    `select d.id as documentId,
-            d.parent_id as databaseDocumentId,
-            nd.notion_id as notionId
+    `select d.id as "documentId",
+            d.parent_id as "databaseDocumentId",
+            nd.notion_id as "notionId"
        from documents d
        join documents p
          on p.id = d.parent_id
@@ -97,24 +99,24 @@ async function loadStrayRows(connection: Connection): Promise<Array<StrayRow>> {
 }
 
 async function loadHealthyRows(
-  connection: Connection,
+  connection: pg.Client,
   databaseDocumentId: string,
   limit: number,
 ): Promise<Array<StrayRow & { properties: string | null }>> {
-  const rows = await query<RowDataPacket>(
+  const rows = await query<pg.QueryResultRow>(
     connection,
-    `select d.id as documentId,
-            d.parent_id as databaseDocumentId,
+    `select d.id as "documentId",
+            d.parent_id as "databaseDocumentId",
             d.properties as properties,
-            nd.notion_id as notionId
+            nd.notion_id as "notionId"
        from documents d
        join notion_documents nd
          on nd.document_id = d.id
-      where d.parent_id = ?
+      where d.parent_id = $1
         and d.kind = 'row'
         and d.deleted_at is null
         and d.properties is not null
-      limit ?`,
+      limit $2`,
     [databaseDocumentId, limit],
   )
 
@@ -127,22 +129,22 @@ async function loadHealthyRows(
 }
 
 async function loadNotionIdByDocument(
-  connection: Connection,
+  connection: pg.Client,
 ): Promise<Map<string, string>> {
-  const rows = await query<RowDataPacket>(
+  const rows = await query<pg.QueryResultRow>(
     connection,
-    'select document_id as documentId, notion_id as notionId from notion_documents',
+    'select document_id as "documentId", notion_id as "notionId" from notion_documents',
   )
 
   return new Map(rows.map((row) => [String(row.documentId), String(row.notionId)]))
 }
 
 async function loadDocumentByNotionId(
-  connection: Connection,
+  connection: pg.Client,
 ): Promise<Map<string, string>> {
-  const rows = await query<RowDataPacket>(
+  const rows = await query<pg.QueryResultRow>(
     connection,
-    'select document_id as documentId, notion_id as notionId from notion_documents',
+    'select document_id as "documentId", notion_id as "notionId" from notion_documents',
   )
 
   return new Map(
@@ -154,14 +156,14 @@ async function loadDocumentByNotionId(
 }
 
 async function loadStoredProperties(
-  connection: Connection,
+  connection: pg.Client,
   databaseDocumentId: string,
 ): Promise<Array<StoredProperty>> {
-  const rows = await query<RowDataPacket>(
+  const rows = await query<pg.QueryResultRow>(
     connection,
     `select id, name, type, options
        from database_properties
-      where database_id = ?
+      where database_id = $1
       order by position`,
     [databaseDocumentId],
   )
@@ -174,13 +176,11 @@ async function loadStoredProperties(
   }))
 }
 
-async function loadPeople(
-  connection: Connection,
-): Promise<Map<string, string>> {
-  const rows = await query<RowDataPacket>(
+async function loadPeople(connection: pg.Client): Promise<Map<string, string>> {
+  const rows = await query<pg.QueryResultRow>(
     connection,
     `select u.id as id, u.email as email, u.name as name
-       from user u
+       from "user" u
        join organization_members m on m.user_id = u.id`,
   )
   const byLabel = new Map<string, string>()
@@ -203,7 +203,7 @@ async function loadPeople(
 }
 
 async function loadTitles(
-  connection: Connection,
+  connection: pg.Client,
   documentIds: ReadonlyArray<string>,
 ): Promise<Map<string, string>> {
   const titles = new Map<string, string>()
@@ -215,10 +215,10 @@ async function loadTitles(
       continue
     }
 
-    const rows = await query<RowDataPacket>(
+    const rows = await query<pg.QueryResultRow>(
       connection,
-      `select id, title from documents where id in (${slice.map(() => '?').join(',')})`,
-      slice,
+      'select id, title from documents where id = any($1)',
+      [slice],
     )
 
     for (const row of rows) {
@@ -372,8 +372,10 @@ async function main() {
     throw new Error('DATABASE_URL ausente')
   }
 
-  const connection = await createConnection(url)
-  const tokens = await query<RowDataPacket>(
+  const connection = new pg.Client(postgresOptions(url))
+
+  await connection.connect()
+  const tokens = await query<pg.QueryResultRow>(
     connection,
     'select access_token as token from notion_connections order by updated_at desc limit 1',
   )
@@ -533,12 +535,12 @@ async function main() {
       repaired += 1
 
       if (mode === 'apply') {
-        await connection.execute(
-          'update documents set properties = ?, kind = ? where id = ?',
+        await connection.query(
+          'update documents set properties = $1, kind = $2 where id = $3',
           [serializeValues(values), 'row', documentId],
         )
-        await connection.execute(
-          'update notion_documents set kind = ? where document_id = ?',
+        await connection.query(
+          'update notion_documents set kind = $1 where document_id = $2',
           ['row', documentId],
         )
       }
@@ -579,8 +581,8 @@ async function main() {
     relationsWritten += 1
 
     if (mode === 'apply') {
-      await connection.execute(
-        'update documents set properties = ? where id = ?',
+      await connection.query(
+        'update documents set properties = $1 where id = $2',
         [serializeValues(item.values), item.documentId],
       )
     }

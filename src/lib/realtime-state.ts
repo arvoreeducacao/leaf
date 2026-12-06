@@ -46,7 +46,8 @@ export async function writeRealtimeState(
   await db
     .insert(documentRealtimeState)
     .values({ documentId, identity: newRealtimeIdentity(), state, updatedAt })
-    .onDuplicateKeyUpdate({
+    .onConflictDoUpdate({
+      target: documentRealtimeState.documentId,
       set: { state, updatedAt },
     })
 }
@@ -61,7 +62,8 @@ export async function reseedRealtimeState(
   await db
     .insert(documentRealtimeState)
     .values({ documentId, identity, state, updatedAt })
-    .onDuplicateKeyUpdate({
+    .onConflictDoUpdate({
+      target: documentRealtimeState.documentId,
       set: { identity, state, updatedAt },
     })
 
