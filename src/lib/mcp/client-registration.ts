@@ -1,6 +1,10 @@
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-const trustedHttpsRedirectHosts = new Set(['claude.ai', 'claude.com'])
+const trustedHttpsRedirectHosts = new Set([
+  'claude.ai',
+  'claude.com',
+  'polen.arvore.com.br',
+])
 
 export type RegistrationBody = Readonly<Record<string, unknown>>
 
@@ -57,7 +61,7 @@ export function validateDynamicClientRegistration(
   if (kinds.has('invalid')) {
     return reject(
       'invalid_redirect_uri',
-      'redirect_uris must use https on claude.ai or claude.com, or http on localhost, 127.0.0.1 or [::1]',
+      'redirect_uris must use https on claude.ai, claude.com or polen.arvore.com.br, or http on localhost, 127.0.0.1 or [::1]',
     )
   }
 
