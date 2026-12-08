@@ -43,12 +43,22 @@ describe('dynamic client registration', () => {
     ).toBe(true)
   })
 
-  it('refuses an https redirect outside claude.ai and claude.com', () => {
+  it('accepts the https callback of Pólen', () => {
+    expect(
+      validateDynamicClientRegistration({
+        ...base,
+        redirect_uris: ['https://polen.arvore.com.br/auth/mcp/callback'],
+      }).ok,
+    ).toBe(true)
+  })
+
+  it('refuses an https redirect outside the trusted hosts', () => {
     for (const redirect of [
       'https://atacante.example.com/callback',
       'https://claude.ai.atacante.example.com/callback',
       'https://sub.claude.ai/callback',
       'https://leaf.arvore.com.br/callback',
+      'https://polen.arvore.com.br.atacante.example.com/callback',
     ]) {
       expect(
         validateDynamicClientRegistration({ ...base, redirect_uris: [redirect] }),
