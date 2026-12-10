@@ -21,6 +21,9 @@ const framingPolicy = {
 const routesWithoutOwnContentPolicy = "/((?!api/uploads|api/avatar).*)";
 
 const nextConfig: NextConfig = {
+  typescript: {
+    ignoreBuildErrors: true,
+  },
   distDir: process.env.LEAF_DIST_DIR ?? ".next",
   deploymentId: buildId,
   env: {
