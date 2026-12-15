@@ -34,7 +34,7 @@ function CommentButton() {
 
   return (
     <components.FormattingToolbar.Button
-      icon={<ChatIcon />}
+      icon={<ChatIcon aria-hidden="true" className="size-3.5" />}
       label={t('toolbarButton')}
       mainTooltip={t('toolbarButton')}
       onClick={() => {
@@ -57,7 +57,7 @@ function AiButton() {
 
   return (
     <components.FormattingToolbar.Button
-      icon={<MagicWandIcon />}
+      icon={<MagicWandIcon aria-hidden="true" className="size-3.5" />}
       label={dictionary.formatting_toolbar.ai.tooltip}
       mainTooltip={dictionary.formatting_toolbar.ai.tooltip}
       onClick={() => {
