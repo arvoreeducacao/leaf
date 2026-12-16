@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  blockChangedSince,
   pageDraftFromBlock,
   pageTitleLimit,
 } from '@/components/editor/turn-into-page'
@@ -52,5 +53,36 @@ describe('pageDraftFromBlock', () => {
       title: '',
       content: null,
     })
+  })
+})
+
+describe('blockChangedSince', () => {
+  const snapshot = {
+    type: 'paragraph',
+    props: {},
+    content: [{ type: 'text', text: 'Biblion' }],
+    children: [],
+  }
+
+  it('sees no change in an identical block', () => {
+    expect(blockChangedSince(snapshot, structuredClone(snapshot))).toBe(false)
+  })
+
+  it('sees an edit in the block text', () => {
+    expect(
+      blockChangedSince(snapshot, {
+        ...snapshot,
+        content: [{ type: 'text', text: 'Biblion docs' }],
+      }),
+    ).toBe(true)
+  })
+
+  it('sees a block added under it', () => {
+    expect(
+      blockChangedSince(snapshot, {
+        ...snapshot,
+        children: [{ type: 'paragraph', content: [], children: [] }],
+      }),
+    ).toBe(true)
   })
 })

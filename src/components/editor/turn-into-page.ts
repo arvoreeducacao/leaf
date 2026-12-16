@@ -8,9 +8,27 @@ export type PageDraft = Readonly<{
 }>
 
 type SourceBlock = Readonly<{
+  type?: unknown
+  props?: unknown
   content?: unknown
   children?: unknown
 }>
+
+function blockFingerprint(block: SourceBlock) {
+  return JSON.stringify([
+    block.type,
+    block.props,
+    block.content,
+    block.children,
+  ])
+}
+
+export function blockChangedSince(
+  snapshot: SourceBlock,
+  current: SourceBlock,
+): boolean {
+  return blockFingerprint(snapshot) !== blockFingerprint(current)
+}
 
 export function pageDraftFromBlock(block: SourceBlock): PageDraft {
   const title = blocksToPlainText([{ content: block.content }])

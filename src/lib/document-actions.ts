@@ -129,9 +129,16 @@ export async function createChildDocument(
   })
 
   const content = typeof draft.content === 'string' ? draft.content : null
-  const persisted = content
-    ? await persistDocumentContent(id, content, session.user.id)
-    : false
+  let persisted = false
+
+  if (content) {
+    try {
+      persisted = await persistDocumentContent(id, content, session.user.id)
+    } catch (error) {
+      await db.delete(documents).where(eq(documents.id, id))
+      throw error
+    }
+  }
 
   if (!persisted) {
     await indexDocument(id)

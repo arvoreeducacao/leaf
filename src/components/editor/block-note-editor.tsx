@@ -59,7 +59,7 @@ import { leafSchema } from './schema'
 import { acceptsEmbedPaste, embeddablePastedUrl } from './embed-paste'
 import { getLeafSlashMenuItems } from './slash-menu-items'
 import { statsFromBlocks } from './text-stats'
-import { pageDraftFromBlock } from './turn-into-page'
+import { blockChangedSince, pageDraftFromBlock } from './turn-into-page'
 import { uploadEditorFile } from './upload-file'
 import { useAutosave } from './use-autosave'
 import { useDocLinkIcons } from './use-doc-link-icons'
@@ -307,8 +307,10 @@ export default function BlockNoteEditor({
           }
           const current = editor.getBlock(blockId)
 
-          if (current) {
+          if (current && !blockChangedSince(source, current)) {
             editor.replaceBlocks([current], [link])
+          } else if (current) {
+            editor.insertBlocks([link], current, 'before')
           } else {
             editor.insertBlocks(
               [link],
