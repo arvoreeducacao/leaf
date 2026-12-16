@@ -59,6 +59,7 @@ import { leafSchema } from './schema'
 import { acceptsEmbedPaste, embeddablePastedUrl } from './embed-paste'
 import { getLeafSlashMenuItems } from './slash-menu-items'
 import { statsFromBlocks } from './text-stats'
+import { pageDraftFromBlock } from './turn-into-page'
 import { uploadEditorFile } from './upload-file'
 import { useAutosave } from './use-autosave'
 import { useDocLinkIcons } from './use-doc-link-icons'
@@ -273,6 +274,58 @@ export default function BlockNoteEditor({
     })()
   }, [documentId, editor, handleChange, t])
 
+  const turnIntoPage = useCallback(
+    (blockId: string) => {
+      const source = editor.getBlock(blockId)
+
+      if (!source) {
+        return
+      }
+
+      void (async () => {
+        try {
+          const result = await createChildDocument(
+            documentId,
+            pageDraftFromBlock(source),
+          )
+
+          if (!result.ok) {
+            toast.error(result.error)
+
+            return
+          }
+
+          const link = {
+            type: 'paragraph' as const,
+            content: [
+              {
+                type: 'link' as const,
+                href: `/doc/${result.id}`,
+                content: result.title,
+              },
+            ],
+          }
+          const current = editor.getBlock(blockId)
+
+          if (current) {
+            editor.replaceBlocks([current], [link])
+          } else {
+            editor.insertBlocks(
+              [link],
+              editor.getTextCursorPosition().block,
+              'after',
+            )
+          }
+
+          handleChange()
+        } catch {
+          toast.error(t('newPageFailed'))
+        }
+      })()
+    },
+    [documentId, editor, handleChange, t],
+  )
+
   useEffect(() => {
     if (seed === null || seedBlocks === null || seededRef.current) {
       return
@@ -466,9 +519,11 @@ export default function BlockNoteEditor({
         editor={editor}
         labels={{
           duplicate: t('blockDuplicate'),
+          page: pageItem.title,
           remove: t('blockRemove'),
           turnInto: t('blockTurnInto'),
         }}
+        onTurnIntoPage={turnIntoPage}
       >
         <BlockNoteView
           className="leaf-editor"

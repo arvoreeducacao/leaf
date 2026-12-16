@@ -82,8 +82,14 @@ export async function createDocument() {
   redirect(`/doc/${id}`)
 }
 
+export type ChildDocumentDraft = Readonly<{
+  title?: string
+  content?: string | null
+}>
+
 export async function createChildDocument(
   parentId: string,
+  draft: ChildDocumentDraft = {},
 ): Promise<
   { ok: true; id: string; title: string } | { ok: false; error: string }
 > {
@@ -103,7 +109,12 @@ export async function createChildDocument(
 
   const id = nanoid(12)
   const now = new Date()
-  const title = (await getTranslations('document'))('untitled')
+  const requestedTitle =
+    typeof draft.title === 'string' ? draft.title.trim().slice(0, 200) : ''
+  const title =
+    requestedTitle.length > 0
+      ? requestedTitle
+      : (await getTranslations('document'))('untitled')
 
   await db.insert(documents).values({
     id,
@@ -117,7 +128,15 @@ export async function createChildDocument(
     updatedAt: now,
   })
 
-  await indexDocument(id)
+  const content = typeof draft.content === 'string' ? draft.content : null
+  const persisted = content
+    ? await persistDocumentContent(id, content, session.user.id)
+    : false
+
+  if (!persisted) {
+    await indexDocument(id)
+  }
+
   revalidatePath('/', 'layout')
 
   return { ok: true, id, title }

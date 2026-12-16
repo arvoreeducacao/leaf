@@ -79,7 +79,13 @@ const turnIntoSourceTypes = new Set([
 type Props = Readonly<{
   editor: LeafEditor
   editable: boolean
-  labels: Readonly<{ turnInto: string; duplicate: string; remove: string }>
+  labels: Readonly<{
+    turnInto: string
+    page: string
+    duplicate: string
+    remove: string
+  }>
+  onTurnIntoPage: (blockId: string) => void
   children: React.ReactNode
 }>
 
@@ -87,6 +93,7 @@ export function BlockContextMenu({
   editor,
   editable,
   labels,
+  onTurnIntoPage,
   children,
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -110,11 +117,18 @@ export function BlockContextMenu({
   if (block && turnIntoSourceTypes.has(block.type)) {
     entries.push({
       icon: TypeSquareIcon,
-      items: turnIntoTargets.map((target) => ({
-        key: target.key,
-        label: editor.dictionary.slash_menu[target.dictionaryKey].title,
-        onSelect: () => editor.updateBlock(block, target.update),
-      })),
+      items: [
+        {
+          key: 'page',
+          label: labels.page,
+          onSelect: () => onTurnIntoPage(block.id),
+        },
+        ...turnIntoTargets.map((target) => ({
+          key: target.key,
+          label: editor.dictionary.slash_menu[target.dictionaryKey].title,
+          onSelect: () => editor.updateBlock(block, target.update),
+        })),
+      ],
       key: 'turn-into',
       label: labels.turnInto,
     })
