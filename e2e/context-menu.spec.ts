@@ -91,4 +91,33 @@ test.describe('context menu', () => {
       page.locator('.leaf-editor [data-content-type="heading"]').first(),
     ).toContainText('vira titulo')
   })
+
+  test('right-clicking a block turns it into a subpage with its text as the title', async ({
+    page,
+  }) => {
+    await signUp(page, uniqueEmail('context-block-page'))
+    await createDocument(page, 'Pai')
+    await typeInEditor(page, 'Documentação da Biblion')
+    await waitForSaved(page)
+
+    await page
+      .locator('.leaf-editor .bn-block-outer')
+      .first()
+      .click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Transformar em' }).hover()
+    await page.getByRole('menuitem', { name: 'Página', exact: true }).click()
+
+    const link = page.locator('.leaf-editor a', {
+      hasText: 'Documentação da Biblion',
+    })
+
+    await expect(link).toHaveAttribute('href', /^\/doc\//)
+    await waitForSaved(page)
+
+    await page.goto((await link.getAttribute('href')) ?? '')
+
+    await expect(page.getByLabel('Título do documento')).toHaveValue(
+      'Documentação da Biblion',
+    )
+  })
 })
