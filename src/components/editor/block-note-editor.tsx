@@ -29,7 +29,12 @@ import { InlineComments } from '@/components/comments/inline-comments'
 import { WarningIcon } from '@/components/icons'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { createDatabase } from '@/lib/database-actions'
-import { createChildDocument } from '@/lib/document-actions'
+import {
+  createChildDocument,
+  moveToTrash,
+  renameDocument,
+  updateDocumentContent,
+} from '@/lib/document-actions'
 import { searchMentionablePeople } from '@/lib/notification-actions'
 import { takeSessionFlag } from '@/shared/storage'
 
@@ -67,6 +72,7 @@ import { useLeafDictionary } from './use-leaf-dictionary'
 
 const highlightDuration = 2_200
 const blockIdPattern = /^[A-Za-z0-9_-]+$/
+const pageSyncAttempts = 3
 
 function highlightRule(blockId: string) {
   return `.leaf-editor .bn-block-outer[data-id="${blockId}"]{border-radius:var(--radius-medium);background-color:var(--warn-surface);box-shadow:0 0 0 2px var(--warn);}`
@@ -113,6 +119,7 @@ export default function BlockNoteEditor({
   const tImport = useTranslations('importFile')
   const tDatabase = useTranslations('database')
   const tRealtime = useTranslations('realtime')
+  const untitledTitle = useTranslations('document')('untitled')
   const { resolvedTheme } = useTheme()
   const { calloutItem, databaseItem, embedItem, pageItem, dictionary } =
     useLeafDictionary(readOnly)
@@ -276,18 +283,35 @@ export default function BlockNoteEditor({
 
   const turnIntoPage = useCallback(
     (blockId: string) => {
-      const source = editor.getBlock(blockId)
+      const first = editor.getBlock(blockId)
 
-      if (!source) {
+      if (!first) {
         return
+      }
+
+      function linkTo(id: string, title: string) {
+        return {
+          type: 'paragraph' as const,
+          content: [
+            { type: 'link' as const, href: `/doc/${id}`, content: title },
+          ],
+        }
+      }
+
+      let createdId: string | null = null
+
+      async function abandon(message: string) {
+        if (createdId) {
+          await moveToTrash(createdId).catch(() => undefined)
+        }
+
+        toast.error(message)
       }
 
       void (async () => {
         try {
-          const result = await createChildDocument(
-            documentId,
-            pageDraftFromBlock(source),
-          )
+          const firstDraft = pageDraftFromBlock(first)
+          const result = await createChildDocument(documentId, firstDraft)
 
           if (!result.ok) {
             toast.error(result.error)
@@ -295,37 +319,70 @@ export default function BlockNoteEditor({
             return
           }
 
-          const link = {
-            type: 'paragraph' as const,
-            content: [
-              {
-                type: 'link' as const,
-                href: `/doc/${result.id}`,
-                content: result.title,
-              },
-            ],
-          }
-          const current = editor.getBlock(blockId)
+          createdId = result.id
 
-          if (current && !blockChangedSince(source, current)) {
-            editor.replaceBlocks([current], [link])
-          } else if (current) {
-            editor.insertBlocks([link], current, 'before')
-          } else {
-            editor.insertBlocks(
-              [link],
-              editor.getTextCursorPosition().block,
-              'after',
+          let synced = first
+          let syncedTitle = firstDraft.title
+          let title = result.title
+
+          for (let attempt = 0; attempt < pageSyncAttempts; attempt += 1) {
+            const current = editor.getBlock(blockId)
+
+            if (!current) {
+              createdId = null
+              editor.insertBlocks(
+                [linkTo(result.id, title)],
+                editor.getTextCursorPosition().block,
+                'after',
+              )
+              handleChange()
+
+              return
+            }
+
+            if (!blockChangedSince(synced, current)) {
+              createdId = null
+              editor.replaceBlocks([current], [linkTo(result.id, title)])
+              handleChange()
+
+              return
+            }
+
+            const draft = pageDraftFromBlock(current)
+            const saved = await updateDocumentContent(
+              result.id,
+              draft.content ?? '[]',
             )
+
+            if (!saved.ok) {
+              await abandon(saved.error)
+
+              return
+            }
+
+            if (draft.title !== syncedTitle) {
+              const renamed = await renameDocument(result.id, draft.title)
+
+              if (!renamed.ok) {
+                await abandon(renamed.error)
+
+                return
+              }
+
+              title = draft.title.length > 0 ? draft.title : untitledTitle
+            }
+
+            synced = current
+            syncedTitle = draft.title
           }
 
-          handleChange()
+          await abandon(t('turnIntoPageBusy'))
         } catch {
-          toast.error(t('newPageFailed'))
+          await abandon(t('newPageFailed'))
         }
       })()
     },
-    [documentId, editor, handleChange, t],
+    [documentId, editor, handleChange, t, untitledTitle],
   )
 
   useEffect(() => {

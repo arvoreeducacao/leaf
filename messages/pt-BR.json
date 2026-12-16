@@ -883,6 +883,7 @@
     "linkPreviewEmpty": "Página vazia",
     "linkPreviewMissing": "Não foi possível abrir esta página",
     "newPageFailed": "Não foi possível criar a página",
+    "turnIntoPageBusy": "O bloco mudou enquanto a página era criada. Tente de novo.",
     "mentionGroup": "Pessoas",
     "mentionNoAccess": "Sem acesso a esta página, não recebe o aviso"
   },

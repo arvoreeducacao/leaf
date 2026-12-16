@@ -883,6 +883,7 @@
     "linkPreviewEmpty": "Empty page",
     "linkPreviewMissing": "This page could not be opened",
     "newPageFailed": "The page could not be created",
+    "turnIntoPageBusy": "The block changed while the page was being created. Try again.",
     "mentionGroup": "People",
     "mentionNoAccess": "No access to this page, won't be notified"
   },
