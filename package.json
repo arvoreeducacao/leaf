@@ -54,7 +54,7 @@
     "@radix-ui/react-tooltip": "^1.2.16",
     "ai": "^6.0.275",
     "aws-ssl-profiles": "^1.1.2",
-    "better-auth": "^1.7.14",
+    "better-auth": "^1.7.16",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "d3-force-3d": "^3.0.6",
