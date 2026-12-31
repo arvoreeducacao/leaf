@@ -8,7 +8,7 @@ Leaf in production.
 
 Two private channels, either is fine:
 
-- **GitHub Security Advisories** — [open a draft advisory](https://github.com/arvoreeducacao/leaf/security/advisories/new).
+- **GitHub Security Advisories** — [open a draft advisory](https://github.com/arvoreeducacao-oss/leaf/security/advisories/new).
   This is the preferred one: it keeps the discussion private until a fix ships,
   and it publishes the advisory for us when we are done.
 - **Email** — `guilherme.santiago@arvore.com.br`, for anyone without a GitHub

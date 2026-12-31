@@ -105,7 +105,7 @@ export const Outro: React.FC = () => {
           </div>
         </div>
         <div style={{ position: "absolute", left: 0, width: 1920, top: 640, textAlign: "center", color: "#ffffff", fontFamily: fonts.ui, fontWeight: 800, fontSize: 84, letterSpacing: "-0.035em", opacity: card2(37.55), translate: `0px ${40 * (1 - card2(37.55))}px` }}>
-          github.com/arvoreeducacao/leaf
+          github.com/arvoreeducacao-oss/leaf
         </div>
         <div style={{ position: "absolute", left: 0, width: 1920, top: 790, textAlign: "center", color: colors.sky, fontFamily: fonts.ui, fontWeight: 600, fontSize: 46, opacity: card2(37.9), translate: `0px ${30 * (1 - card2(37.9))}px` }}>
           Open source · AGPL-3.0
