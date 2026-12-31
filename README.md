@@ -111,7 +111,7 @@ both.
 **Try it** — nothing to configure:
 
 ```bash
-git clone https://github.com/arvoreeducacao/leaf
+git clone https://github.com/arvoreeducacao-oss/leaf
 cd leaf
 docker compose up
 ```
