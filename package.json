@@ -18,7 +18,7 @@
     "test:e2e:ui": "LEAF_DIST_DIR=.next-e2e playwright test --ui"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.116",
+    "@ai-sdk/anthropic": "^4.0.124",
     "@ai-sdk/openai": "^3.0.106",
     "@aws-sdk/client-s3": "^3.1121.0",
     "@aws-sdk/rds-signer": "^3.1161.0",
