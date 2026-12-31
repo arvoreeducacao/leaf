@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.116",
-    "@ai-sdk/openai": "^3.0.106",
+    "@ai-sdk/openai": "^4.0.139",
     "@aws-sdk/client-s3": "^3.1121.0",
     "@aws-sdk/rds-signer": "^3.1161.0",
     "@better-auth/oauth-provider": "1.7.2",
